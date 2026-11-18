@@ -84,7 +84,7 @@ fn complete_import(ui: &AppWindow, result: Result<ImportBatch, String>) {
     }
 }
 
-fn add_message(ui: &AppWindow, message: String) {
+pub(crate) fn add_message(ui: &AppWindow, message: String) {
     if message.is_empty() {
         return;
     }

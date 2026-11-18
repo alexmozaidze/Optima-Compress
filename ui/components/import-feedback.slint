@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { ClickFocusArea } from "primitives.slint";
+import { ButtonFocusArea } from "primitives.slint";
 import { ScrollRail } from "scroll-rail.slint";
 
 export component ImportFeedback inherits Rectangle {
@@ -59,9 +59,8 @@ export component ImportFeedback inherits Rectangle {
             horizontal-alignment: center;
             vertical-alignment: center;
         }
-        dismiss-touch := ClickFocusArea {
+        dismiss-touch := ButtonFocusArea {
             mouse-cursor: pointer;
-            accessible-role: button;
             accessible-label: "Dismiss import errors";
             accessible-action-default => { root.message = ""; }
             clicked => { root.message = ""; }

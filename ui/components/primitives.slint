@@ -23,6 +23,11 @@ export component ClickFocusArea inherits TouchArea {
     }
 }
 
+export component ButtonFocusArea inherits ClickFocusArea {
+    // NOTE: Slint 1.18.1's viewer can omit button roles declared only at nested use sites.
+    accessible-role: button;
+}
+
 export component Tick inherits Path {
     in property <float> scale: 1;
     property <float> safe-scale: Math.max(root.scale, 0.001);

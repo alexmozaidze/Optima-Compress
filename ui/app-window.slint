@@ -3,7 +3,7 @@ import { ClipData, EncodingOptions, EncodingField, EncodingPresets } from "clip-
 import { DropTarget } from "components/drop-target.slint";
 import { VideoList } from "components/video-list.slint";
 import { SelectionSettings } from "components/selection-settings.slint";
-import { ClickFocusArea } from "components/primitives.slint";
+import { ButtonFocusArea } from "components/primitives.slint";
 import { ImportFeedback } from "components/import-feedback.slint";
 
 export component AppWindow inherits Window {
@@ -52,205 +52,220 @@ export component AppWindow inherits Window {
     // NOTE: the host supplies paths, display metadata and source-ordered audio. Selection, options and audio flags remain UI-owned.
     in-out property <[ClipData]> clips;
 
-    selection-toolbar := Rectangle {
-        x: 0px;
-        y: 0px;
-        width: root.width;
-        height: toolbar-content.min-height;
-        background: Theme.toolbar-bg;
+    forward-focus: window-focus;
 
-        toolbar-content := HorizontalLayout {
-            padding-left: Theme.video-list-inset;
-            padding-right: Theme.video-list-inset;
-            padding-top: 6px;
-            padding-bottom: 6px;
-            spacing: 12px;
-
-            Text {
-                min-width: 0px;
-                preferred-width: 0px;
-                horizontal-stretch: 1;
-                text: root.selected-count > 0
-                    ? (root.selected-count == 1 ? "1 video selected" : root.selected-count + " videos selected")
-                    : (root.clips.length == 1 ? "1 video" : root.clips.length + " videos");
-                color: Theme.text;
-                font-size: 1.08rem;
-                font-weight: 600;
-                vertical-alignment: center;
-                overflow: elide;
+    window-focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                video-list.clear-selection();
+                return accept;
             }
-            Rectangle {
-                width: add-label.preferred-width + 12px;
-                height: Math.max(28px, add-label.preferred-height + 8px);
-                background: add-touch.has-hover ? Theme.card-bg : transparent;
-                border-radius: Theme.radius-control;
-
-                add-label := Text {
-                    text: "Add videos";
-                    color: Theme.text;
-                    font-size: Theme.font-size-small;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                add-touch := ClickFocusArea {
-                    mouse-cursor: pointer;
-                    accessible-role: button;
-                    accessible-label: "Add videos";
-                    accessible-action-default => { root.add-videos-requested(); }
-                    clicked => { root.add-videos-requested(); }
-                }
-            }
-            Rectangle {
-                width: clear-label.preferred-width + 12px;
-                height: Math.max(28px, clear-label.preferred-height + 8px);
-                background: clear-touch.has-hover ? Theme.card-bg : transparent;
-                border-radius: Theme.radius-control;
-                visible: root.selected-count > 0;
-
-                clear-label := Text {
-                    text: "Clear";
-                    color: Theme.text;
-                    font-size: Theme.font-size-small;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                clear-touch := ClickFocusArea {
-                    enabled: root.selected-count > 0;
-                    mouse-cursor: pointer;
-                    clicked => { video-list.clear-selection(); }
-                }
-            }
-            compress-button := Rectangle {
-                width: compress-label.preferred-width + 28px;
-                height: Math.max(28px, compress-label.preferred-height + 8px);
-                border-radius: Theme.radius-control;
-                background: compress-touch.has-hover ? Theme.accent-hover : Theme.accent;
-                opacity: root.clips.length > 0 ? 1 : 0.45;
-
-                compress-label := Text {
-                    text: "Compress";
-                    color: Theme.text-on-accent;
-                    font-size: Theme.font-size-small;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                compress-touch := ClickFocusArea {
-                    enabled: root.clips.length > 0;
-                    mouse-cursor: pointer;
-                    accessible-role: button;
-                    accessible-label: "Compress";
-                    accessible-enabled: root.clips.length > 0;
-                    accessible-action-default => { root.compress-requested(); }
-                    clicked => { root.compress-requested(); }
-                }
-            }
-        }
-    }
-
-    import-feedback := ImportFeedback {
-        x: 0px;
-        y: selection-toolbar.y + selection-toolbar.height;
-        width: root.width;
-        height-limit: Math.max(0px, Math.min(root.height * 0.2, (settings-panel.y - self.y) / 2));
-        message <=> root.import-message;
-        busy: root.importing;
-    }
-
-    video-list := VideoList {
-        x: 0px;
-        y: import-feedback.y + import-feedback.height;
-        width: root.width;
-        height: settings-panel.y - self.y;
-        clips <=> root.clips;
-        phone: root.phone;
-        copy-requested(path) => { root.copy-requested(path); }
-        add-videos-requested => { root.add-videos-requested(); }
-        selection-changed(options) => {
-            if root.selected-count == 0 { return; }
-            root.codec = options.codec;
-            root.frame-rate = options.frame-rate;
-            root.custom-frame-rate = video-list.option-conflicts.custom-frame-rate ? "" : options.custom-frame-rate;
-            root.size = options.size;
-            root.custom-size = video-list.option-conflicts.custom-size ? "" : options.custom-size;
-            root.resolution = options.resolution;
-            root.custom-width = video-list.option-conflicts.custom-width ? "" : options.custom-width;
-            root.custom-height = video-list.option-conflicts.custom-height ? "" : options.custom-height;
-        }
-    }
-
-    settings-panel := Rectangle {
-        x: 0px;
-        y: root.height - self.height;
-        width: root.width;
-        height: Math.max(root.settings-height-minimum, Math.min(root.requested-settings-height, root.settings-height-limit));
-
-        settings-menu := SelectionSettings {
-            width: parent.width;
-            height: parent.height;
-            selected-count: root.selected-count;
-            conflicts: video-list.option-conflicts;
-            clips: root.clips;
-            audio-tracks: video-list.audio-tracks;
-            selection-revision: video-list.selection-revision;
-            tablet: root.tablet;
-            phone: root.phone;
-            codec <=> root.codec;
-            frame-rate <=> root.frame-rate;
-            custom-frame-rate <=> root.custom-frame-rate;
-            size <=> root.size;
-            custom-size <=> root.custom-size;
-            resolution <=> root.resolution;
-            custom-width <=> root.custom-width;
-            custom-height <=> root.custom-height;
-            option-edited(field) => {
-                if root.selected-count == 0 { return; }
-                video-list.edit-options(field, {
-                    codec: root.codec, size: root.size, custom-size: root.custom-size,
-                    frame-rate: root.frame-rate, custom-frame-rate: root.custom-frame-rate,
-                    resolution: root.resolution, custom-width: root.custom-width, custom-height: root.custom-height,
-                });
-            }
-            audio-edited(index, enabled) => {
-                if root.selected-count == 0 { return; }
-                video-list.edit-audio(index, enabled);
-            }
+            return reject;
         }
 
-    }
-
-    settings-resize := TouchArea {
-        x: 0px;
-        y: settings-panel.y - self.height / 2;
-        width: root.width;
-        height: 8px;
-        mouse-cursor: ns-resize;
-
-        moved => {
-            if !self.pressed { return; }
-            root.requested-settings-height = Math.max(root.settings-height-minimum,
-                Math.min(root.settings-height-limit, settings-panel.height - (self.mouse-y - self.pressed-y)));
-        }
-
-        Rectangle {
+        selection-toolbar := Rectangle {
             x: 0px;
-            y: parent.height / 2;
-            width: parent.width;
-            height: 1px;
-            background: settings-resize.has-hover || settings-resize.pressed ? Theme.accent : Theme.outline;
-        }
-        Rectangle {
-            width: 32px;
-            height: 3px;
-            border-radius: 1.5px;
-            background: settings-resize.has-hover || settings-resize.pressed ? Theme.accent : Theme.outline;
-        }
-    }
+            y: 0px;
+            width: root.width;
+            height: toolbar-content.min-height;
+            background: Theme.toolbar-bg;
 
-    window-drop := DropTarget {
-        width: root.width;
-        height: root.height;
-        external-drag: root.file-drag-active;
-        files-dropped(data) => { root.files-dropped(data); }
+            toolbar-content := HorizontalLayout {
+                padding-left: Theme.video-list-inset;
+                padding-right: Theme.video-list-inset;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 12px;
+
+                Text {
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    horizontal-stretch: 1;
+                    text: root.selected-count > 0
+                        ? (root.selected-count == 1 ? "1 video selected" : root.selected-count + " videos selected")
+                        : (root.clips.length == 1 ? "1 video" : root.clips.length + " videos");
+                    color: Theme.text;
+                    font-size: 1.08rem;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Rectangle {
+                    width: add-label.preferred-width + 12px;
+                    height: Math.max(28px, add-label.preferred-height + 8px);
+                    background: add-touch.has-hover ? Theme.card-bg : transparent;
+                    border-radius: Theme.radius-control;
+
+                    add-label := Text {
+                        text: "Add videos";
+                        color: Theme.text;
+                        font-size: Theme.font-size-small;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    add-touch := ButtonFocusArea {
+                        mouse-cursor: pointer;
+                        accessible-label: "Add videos";
+                        accessible-action-default => { root.add-videos-requested(); }
+                        clicked => { root.add-videos-requested(); }
+                    }
+                }
+
+                if root.selected-count > 0 : Rectangle {
+                    width: clear-label.preferred-width + 12px;
+                    height: Math.max(28px, clear-label.preferred-height + 8px);
+                    background: clear-touch.has-hover ? Theme.card-bg : transparent;
+                    border-radius: Theme.radius-control;
+
+                    clear-label := Text {
+                        text: "Clear";
+                        color: Theme.text;
+                        font-size: Theme.font-size-small;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    clear-touch := ButtonFocusArea {
+                        mouse-cursor: pointer;
+                        accessible-label: "Clear selection";
+                        accessible-action-default => { video-list.clear-selection(); }
+                        clicked => { video-list.clear-selection(); }
+                    }
+                }
+                compress-button := Rectangle {
+                    width: compress-label.preferred-width + 28px;
+                    height: Math.max(28px, compress-label.preferred-height + 8px);
+                    border-radius: Theme.radius-control;
+                    background: compress-touch.has-hover ? Theme.accent-hover : Theme.accent;
+                    opacity: root.selected-count > 0 ? 1 : 0.45;
+
+                    compress-label := Text {
+                        text: "Compress";
+                        color: Theme.text-on-accent;
+                        font-size: Theme.font-size-small;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    compress-touch := ButtonFocusArea {
+                        enabled: root.selected-count > 0;
+                        mouse-cursor: pointer;
+                        accessible-label: "Compress";
+                        accessible-enabled: root.selected-count > 0;
+                        accessible-action-default => { root.compress-requested(); }
+                        clicked => { root.compress-requested(); }
+                    }
+                }
+            }
+        }
+
+        import-feedback := ImportFeedback {
+            x: 0px;
+            y: selection-toolbar.y + selection-toolbar.height;
+            width: root.width;
+            height-limit: Math.max(0px, Math.min(root.height * 0.2, (settings-panel.y - self.y) / 2));
+            message <=> root.import-message;
+            busy: root.importing;
+        }
+
+        video-list := VideoList {
+            x: 0px;
+            y: import-feedback.y + import-feedback.height;
+            width: root.width;
+            height: settings-panel.y - self.y;
+            clips <=> root.clips;
+            phone: root.phone;
+            copy-requested(path) => { root.copy-requested(path); }
+            add-videos-requested => { root.add-videos-requested(); }
+            selection-changed(options) => {
+                if root.selected-count == 0 { return; }
+                root.codec = options.codec;
+                root.frame-rate = options.frame-rate;
+                root.custom-frame-rate = video-list.option-conflicts.custom-frame-rate ? "" : options.custom-frame-rate;
+                root.size = options.size;
+                root.custom-size = video-list.option-conflicts.custom-size ? "" : options.custom-size;
+                root.resolution = options.resolution;
+                root.custom-width = video-list.option-conflicts.custom-width ? "" : options.custom-width;
+                root.custom-height = video-list.option-conflicts.custom-height ? "" : options.custom-height;
+            }
+        }
+
+        settings-panel := Rectangle {
+            x: 0px;
+            y: root.height - self.height;
+            width: root.width;
+            height: Math.max(root.settings-height-minimum, Math.min(root.requested-settings-height, root.settings-height-limit));
+
+            settings-menu := SelectionSettings {
+                width: parent.width;
+                height: parent.height;
+                selected-count: root.selected-count;
+                conflicts: video-list.option-conflicts;
+                clips: root.clips;
+                audio-tracks: video-list.audio-tracks;
+                selection-revision: video-list.selection-revision;
+                tablet: root.tablet;
+                phone: root.phone;
+                codec <=> root.codec;
+                frame-rate <=> root.frame-rate;
+                custom-frame-rate <=> root.custom-frame-rate;
+                size <=> root.size;
+                custom-size <=> root.custom-size;
+                resolution <=> root.resolution;
+                custom-width <=> root.custom-width;
+                custom-height <=> root.custom-height;
+                option-edited(field) => {
+                    if root.selected-count == 0 { return; }
+                    video-list.edit-options(field, {
+                        codec: root.codec, size: root.size, custom-size: root.custom-size,
+                        frame-rate: root.frame-rate, custom-frame-rate: root.custom-frame-rate,
+                        resolution: root.resolution, custom-width: root.custom-width, custom-height: root.custom-height,
+                    });
+                }
+                audio-edited(index, enabled) => {
+                    if root.selected-count == 0 { return; }
+                    video-list.edit-audio(index, enabled);
+                }
+            }
+        }
+
+        settings-resize := TouchArea {
+            x: 0px;
+            y: settings-panel.y - self.height / 2;
+            width: root.width;
+            height: 8px;
+            mouse-cursor: ns-resize;
+
+            moved => {
+                if !self.pressed { return; }
+                root.requested-settings-height = Math.max(root.settings-height-minimum,
+                    Math.min(root.settings-height-limit, settings-panel.height - (self.mouse-y - self.pressed-y)));
+            }
+
+            Rectangle {
+                x: 0px;
+                y: parent.height / 2;
+                width: parent.width;
+                height: 1px;
+                background: settings-resize.has-hover || settings-resize.pressed ? Theme.accent : Theme.outline;
+            }
+
+            Rectangle {
+                width: 32px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: settings-resize.has-hover || settings-resize.pressed ? Theme.accent : Theme.outline;
+            }
+        }
+
+        window-drop := DropTarget {
+            width: root.width;
+            height: root.height;
+            external-drag: root.file-drag-active;
+            files-dropped(data) => { root.files-dropped(data); }
+        }
     }
 }

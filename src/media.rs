@@ -71,6 +71,9 @@ pub fn inspect_files(paths: Vec<PathBuf>) -> Result<ImportBatch, String> {
 }
 
 fn inspect_file(path: &Path) -> Result<VideoFile, VideoError> {
+    if path.to_str().is_none() {
+        return Err(VideoError::Unreadable("File path is not valid UTF-8.".into()));
+    }
     let metadata =
         std::fs::metadata(path).map_err(|error| VideoError::Unreadable(error.to_string()))?;
     if !metadata.is_file() {

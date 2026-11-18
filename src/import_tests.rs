@@ -23,6 +23,59 @@ fn wait_for_import(ui: &AppWindow) {
     );
 }
 
+#[cfg(target_os = "linux")]
+fn picker_results_recover_from_disconnection_and_import_selected_files(
+    ui: &AppWindow,
+    importer: &Importer,
+    video: &Path,
+) {
+    use std::cell::RefCell;
+    use std::sync::mpsc;
+
+    let (sender, receiver) = mpsc::channel();
+    let pending = RefCell::new(Some(receiver));
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(100), || {});
+    ui.set_import_message("Previous rejection.".into());
+
+    poll_picker(ui, importer, &pending, &timer);
+    assert!(pending.borrow().is_some());
+    assert!(timer.running());
+    assert_eq!(ui.get_import_message(), "Previous rejection.");
+
+    drop(sender);
+    poll_picker(ui, importer, &pending, &timer);
+    assert!(pending.borrow().is_none());
+    assert!(!timer.running());
+    assert_eq!(ui.get_import_message(), "Previous rejection.\nFile chooser closed unexpectedly.");
+
+    let (sender, receiver) = mpsc::channel();
+    *pending.borrow_mut() = Some(receiver);
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(100), || {});
+    sender.send(Vec::new()).expect("deliver cancelled chooser");
+    poll_picker(ui, importer, &pending, &timer);
+    assert!(pending.borrow().is_none());
+    assert!(!timer.running());
+    assert!(!ui.get_importing());
+    assert_eq!(ui.get_import_message(), "Previous rejection.\nFile chooser closed unexpectedly.");
+
+    let initial_clip_count = ui.get_clips().row_count();
+    let (sender, receiver) = mpsc::channel();
+    *pending.borrow_mut() = Some(receiver);
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(100), || {});
+    sender.send(vec![video.to_path_buf()]).expect("deliver picked video");
+    poll_picker(ui, importer, &pending, &timer);
+    assert!(pending.borrow().is_none());
+    assert!(!timer.running());
+    assert!(ui.get_importing(), "A completed picker must forward its selected files to the importer");
+    wait_for_import(ui);
+    assert_eq!(ui.get_clips().row_count(), initial_clip_count + 1);
+    assert_eq!(
+        ui.get_clips().row_data(initial_clip_count).unwrap().source_path,
+        video.to_str().expect("UTF-8 fixture path")
+    );
+}
+
 #[test]
 fn imports_validate_off_thread_preserve_edits_and_report_rejections() {
     i_slint_backend_testing::init_integration_test_with_system_time();
@@ -112,4 +165,7 @@ fn imports_validate_off_thread_preserve_edits_and_report_rejections() {
         message,
         "Cancelling the picker preserves feedback"
     );
+
+    #[cfg(target_os = "linux")]
+    picker_results_recover_from_disconnection_and_import_selected_files(&ui, &importer, &video);
 }

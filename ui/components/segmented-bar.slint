@@ -43,6 +43,7 @@ component SegmentedOption inherits Rectangle {
     in property <bool> selected;
     in property <bool> enabled: true;
     in property <bool> hovered;
+    in property <bool> mixed;
     callback activated();
 
     accessible-role: radio-button;
@@ -50,6 +51,7 @@ component SegmentedOption inherits Rectangle {
     accessible-checkable: true;
     accessible-checked: root.selected;
     accessible-enabled: root.enabled;
+    accessible-description: root.mixed ? "Mixed values" : "";
     accessible-action-default => {
         if root.enabled { root.activated(); }
     }
@@ -125,6 +127,7 @@ export component SegmentedBar inherits Rectangle {
         selected: root.has-selection && i == root.selected;
         hovered: touch.has-hover && i == root.option-at-pointer && !(root.has-selection && i == root.selected);
         enabled: root.enabled;
+        mixed: root.enabled && !root.has-selection;
         activated => { root.selected-changed(i); }
     }
 

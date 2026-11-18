@@ -132,6 +132,27 @@ fn connect_import(ui: &AppWindow, importer: &Importer) {
     });
 }
 
+#[cfg(target_os = "linux")]
+fn poll_picker(
+    ui: &AppWindow,
+    importer: &Importer,
+    pending: &std::cell::RefCell<Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>>,
+    timer: &slint::Timer,
+) {
+    use std::sync::mpsc::TryRecvError;
+
+    let result = match pending.borrow().as_ref().map(|receiver| receiver.try_recv()) {
+        Some(Err(TryRecvError::Empty)) | None => return,
+        Some(result) => result,
+    };
+    *pending.borrow_mut() = None;
+    timer.stop();
+    match result {
+        Ok(files) => importer.import_files(files),
+        Err(_) => import::add_message(ui, "File chooser closed unexpectedly.".into()),
+    }
+}
+
 fn connect_picker(ui: &AppWindow, importer: &Importer) {
     const VIDEO_EXTENSIONS: [&str; 6] = ["mp4", "mkv", "mov", "avi", "webm", "m4v"];
 
@@ -147,33 +168,38 @@ fn connect_picker(ui: &AppWindow, importer: &Importer) {
         let click_importer = importer.clone();
         let click_pending = pending.clone();
         let click_timer = timer.clone();
+        let click_handle = ui.as_weak();
         ui.on_add_videos_requested(move || {
             if click_pending.borrow().is_some() {
                 return;
             }
+            let Some(ui) = click_handle.upgrade() else { return; };
             // NOTE: the portal dialog lives in another process, so a worker thread can block on it.
             let (sender, receiver) = mpsc::channel();
             *click_pending.borrow_mut() = Some(receiver);
-            std::thread::spawn(move || {
-                let files = rfd::FileDialog::new()
-                    .add_filter("Videos", &VIDEO_EXTENSIONS)
-                    .pick_files()
-                    .unwrap_or_default();
-                let _ = sender.send(files);
-            });
+            let worker = std::thread::Builder::new()
+                .name("video-picker".into())
+                .spawn(move || {
+                    let files = rfd::FileDialog::new()
+                        .add_filter("Videos", &VIDEO_EXTENSIONS)
+                        .pick_files()
+                        .unwrap_or_default();
+                    let _ = sender.send(files);
+                });
+            if let Err(error) = worker {
+                *click_pending.borrow_mut() = None;
+                import::add_message(&ui, format!("Cannot open file chooser: {error}"));
+                return;
+            }
 
             let poll_importer = click_importer.clone();
             let poll_pending = click_pending.clone();
             let poll_timer = click_timer.clone();
+            let poll_handle = click_handle.clone();
             click_timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
-                let received = poll_pending
-                    .borrow_mut()
-                    .as_ref()
-                    .and_then(|receiver| receiver.try_recv().ok());
-                let Some(files) = received else { return; };
-                *poll_pending.borrow_mut() = None;
-                poll_timer.stop();
-                poll_importer.import_files(files);
+                if let Some(ui) = poll_handle.upgrade() {
+                    poll_picker(&ui, &poll_importer, &poll_pending, &poll_timer);
+                }
             });
         });
     }

@@ -192,9 +192,9 @@ export component SelectionSettings inherits Rectangle {
                                         enabled: root.editable;
                                         read-only: !root.editable;
                                         value <=> root.custom-frame-rate;
-                                        accessible-description: root.conflicts.custom-frame-rate ? "Mixed values" : "";
+                                        value-description: root.conflicts.custom-frame-rate ? "Mixed values" : "";
                                         accessible-label: "Custom frames per second";
-                                        edited => { root.option-edited(EncodingField.custom-frame-rate); }
+                                        value-edited => { root.option-edited(EncodingField.custom-frame-rate); }
                                     }
                                     InlineLabel { text: "FPS"; }
                                 }
@@ -242,9 +242,9 @@ export component SelectionSettings inherits Rectangle {
                                         enabled: root.editable;
                                         read-only: !root.editable;
                                         value <=> root.custom-size;
-                                        accessible-description: root.conflicts.custom-size ? "Mixed values" : "";
+                                        value-description: root.conflicts.custom-size ? "Mixed values" : "";
                                         accessible-label: "Target size in megabytes";
-                                        edited => { root.option-edited(EncodingField.custom-size); }
+                                        value-edited => { root.option-edited(EncodingField.custom-size); }
                                     }
                                     InlineLabel { text: "MB"; }
                                 }
@@ -283,9 +283,9 @@ export component SelectionSettings inherits Rectangle {
                                         read-only: !root.editable;
                                         field-width: 54px;
                                         value <=> root.custom-width;
-                                        accessible-description: root.conflicts.custom-width ? "Mixed values" : "";
+                                        value-description: root.conflicts.custom-width ? "Mixed values" : "";
                                         accessible-label: "Width in pixels";
-                                        edited => { root.option-edited(EncodingField.custom-width); }
+                                        value-edited => { root.option-edited(EncodingField.custom-width); }
                                     }
                                     InlineLabel { text: "×"; }
                                     custom-height := NumberField {
@@ -293,9 +293,9 @@ export component SelectionSettings inherits Rectangle {
                                         read-only: !root.editable;
                                         field-width: 54px;
                                         value <=> root.custom-height;
-                                        accessible-description: root.conflicts.custom-height ? "Mixed values" : "";
+                                        value-description: root.conflicts.custom-height ? "Mixed values" : "";
                                         accessible-label: "Height in pixels";
-                                        edited => { root.option-edited(EncodingField.custom-height); }
+                                        value-edited => { root.option-edited(EncodingField.custom-height); }
                                     }
                                     InlineLabel { text: "px"; }
                                 }

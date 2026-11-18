@@ -12,9 +12,11 @@ import shlex
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 
@@ -312,6 +314,125 @@ class SelectionTests(AppWindowTests):
         }:
             environment["SLINT_SLOW_ANIMATIONS"] = "4"
         return environment
+
+    @unittest.skipUnless(sys.platform == "linux", "Needs Linux per-process resource limits")
+    def test_picker_spawn_failure_reports_feedback_and_allows_retry(self):
+        import resource
+
+        status = dict(
+            line.split(":", 1) for line in Path(f"/proc/{self.process.pid}/status").read_text().splitlines()
+        )
+        effective_uid = int(status["Uid"].split()[1])
+        effective_capabilities = int(status["CapEff"], 16)
+        cap_sys_admin = 1 << 21
+        cap_sys_resource = 1 << 24
+        if effective_uid == 0 or effective_capabilities & (cap_sys_admin | cap_sys_resource):
+            self.skipTest("RLIMIT_NPROC cannot safely prevent a privileged process from opening a real chooser")
+
+        limit = resource.prlimit(self.process.pid, resource.RLIMIT_NPROC)
+        core_limit = resource.prlimit(self.process.pid, resource.RLIMIT_CORE)
+        resource.prlimit(self.process.pid, resource.RLIMIT_CORE, (0, core_limit[1]))
+        resource.prlimit(self.process.pid, resource.RLIMIT_NPROC, (1, limit[1]))
+        try:
+            for _ in range(2):
+                self.call(
+                    "invoke_accessibility_action",
+                    elementHandle=self.find("AppWindow::add-touch"), action="Default_",
+                )
+                self.assertTrue(any("Cannot open file chooser" in label for label in self.labels()))
+                self.click(self.find("ImportFeedback::dismiss-touch"))
+                self.assertFalse(any("Cannot open file chooser" in label for label in self.labels()))
+        finally:
+            if self.process.poll() is None:
+                resource.prlimit(self.process.pid, resource.RLIMIT_NPROC, limit)
+
+    def test_row_actions_have_no_unnamed_duplicate_buttons(self):
+        for row in self.rows:
+            self.reveal_row(row)
+            elements = self.call("get_element_tree", elementHandle=row, maxElements=500)["elements"]
+            buttons = [element for element in elements if element.get("accessibleRole") == "Button"]
+            self.assertEqual(len(buttons), 2, buttons)
+            self.assertTrue(all(button.get("accessibleLabel") for button in buttons), buttons)
+
+    def test_clear_is_accessible_and_its_default_action_clears(self):
+        self.click(self.rows[0])
+        clear = self.find("AppWindow::clear-touch")
+        properties = self.call("get_element_properties", elementHandle=clear)
+        self.assertEqual(properties.get("accessibleRole"), "Button")
+        self.assertEqual(properties.get("accessibleLabel"), "Clear selection")
+        self.call("invoke_accessibility_action", elementHandle=clear, action="Default_")
+        self.assertEqual(self.selected(), [False, False, False])
+
+    def test_unselected_toolbar_has_no_hidden_clear_gap(self):
+        add = self.call("get_element_properties", elementHandle=self.find("AppWindow::add-touch"))
+        compress = self.call("get_element_properties", elementHandle=self.find("AppWindow::compress-touch"))
+        gap = compress["absolutePosition"]["x"] - add["absolutePosition"]["x"] - add["size"]["width"]
+        self.assertAlmostEqual(gap, 12, delta=0.1)
+
+    def test_toolbar_compress_requires_selection(self):
+        button = self.find("AppWindow::compress-touch")
+        self.assertFalse(self.call("get_element_properties", elementHandle=button).get("accessibleEnabled", False))
+        self.click(self.rows[0])
+        self.assertTrue(self.call("get_element_properties", elementHandle=button).get("accessibleEnabled", False))
+        self.click(self.find("AppWindow::clear-touch"))
+        self.assertFalse(self.call("get_element_properties", elementHandle=button).get("accessibleEnabled", False))
+
+    def test_escape_clears_selection_after_settings_take_focus(self):
+        self.click(self.rows[0])
+        self.choose("SelectionSettings::codec-bar", "Quality (AV1)")
+        self.call("dispatch_key_event", windowHandle=self.window, text="\u001b")
+        self.assertEqual(self.selected(), [False, False, False])
+        self.click(self.rows[0])
+        self.choose("SelectionSettings::size-bar", "Custom")
+        self.click(self.find("SelectionSettings::size-input"))
+        self.call("dispatch_key_event", windowHandle=self.window, text="\u001b")
+        self.assertEqual(self.selected(), [False, False, False])
+        self.click(self.rows[0])
+        self.assert_encoding(self.rows[0], "AV1", "720p", "8 MB")
+
+    def test_mixed_segment_options_announce_mixed_values(self):
+        self.click(self.rows[0])
+        self.choose("SelectionSettings::codec-bar", "Quality (AV1)")
+        self.click(self.rows[1], control=True)
+        elements = self.call(
+            "get_element_tree", elementHandle=self.find("SelectionSettings::codec-bar"), maxElements=100,
+        )["elements"]
+        radios = [element for element in elements if element.get("accessibleRole") == "RadioButton"]
+        self.assertTrue(radios)
+        self.assertTrue(all(element.get("accessibleDescription") == "Mixed values" for element in radios), radios)
+
+    def test_invalid_numeric_drafts_do_not_replace_clip_options(self):
+        self.click(self.rows[0])
+        for bar in ["frame-rate-bar", "size-bar", "resolution-bar"]:
+            self.choose(f"SelectionSettings::{bar}", "Custom")
+        for identifier in ["frame-rate-input", "size-input", "custom-width", "custom-height"]:
+            field = self.find(f"SelectionSettings::{identifier}")
+            for value in ["abc", "-5", "0", "", "inf", "NaN", "1e999"]:
+                with self.subTest(field=identifier, value=value):
+                    self.call("set_element_value", elementHandle=field, value=value)
+                    self.assert_encoding(self.rows[0], "H.264", "1920 × 1080", "8 MB", "60 FPS")
+                    properties = self.call("get_element_properties", elementHandle=field)
+                    self.assertEqual(properties.get("accessibleDescription"), "Enter a positive, finite number.")
+        self.call("set_element_value", elementHandle=self.find("SelectionSettings::frame-rate-input"), value="59.94")
+        self.call("set_element_value", elementHandle=self.find("SelectionSettings::size-input"), value="16")
+        self.assert_encoding(self.rows[0], "H.264", "1920 × 1080", "16 MB", "59.94 FPS")
+
+    def test_deselected_empty_custom_field_does_not_announce_a_validation_error(self):
+        self.click(self.rows[0])
+        self.choose("SelectionSettings::size-bar", "Custom")
+        self.call("set_element_value", elementHandle=self.find("SelectionSettings::size-input"), value="16")
+        self.click(self.rows[1])
+        self.choose("SelectionSettings::size-bar", "Custom")
+        self.call("set_element_value", elementHandle=self.find("SelectionSettings::size-input"), value="24")
+        self.click(self.rows[0], control=True)
+        field = self.find("SelectionSettings::size-input")
+        mixed = self.call("get_element_properties", elementHandle=field)
+        self.assertEqual(mixed.get("accessibleValue", ""), "")
+        self.assertEqual(mixed.get("accessibleDescription"), "Mixed values")
+        self.call("dispatch_key_event", windowHandle=self.window, text="\u001b")
+        inactive = self.call("get_element_properties", elementHandle=field)
+        self.assertFalse(inactive.get("accessibleEnabled", False))
+        self.assertEqual(inactive.get("accessibleDescription", ""), "")
 
     def test_frame_rate_sits_to_the_right_of_codec(self):
         self.click(self.rows[0])
@@ -876,6 +997,22 @@ class SelectionTests(AppWindowTests):
         self.assertTrue(self.audio_track("Party chat")["accessibleChecked"])
 
 
+@unittest.skipUnless(sys.platform == "linux", "Needs Linux per-process resource limits")
+class PickerFailureSafetyTests(AppWindowTests):
+    def test_privileged_picker_failure_probe_stops_before_any_app_action(self):
+        for status in [
+            "Uid:\t0\t0\t0\t0\nCapEff:\t0000000000000000\n",
+            "Uid:\t1000\t1000\t1000\t1000\nCapEff:\t0000000000200000\n",
+            "Uid:\t1000\t1000\t1000\t1000\nCapEff:\t0000000001000000\n",
+        ]:
+            with self.subTest(status=status):
+                with mock.patch.object(Path, "read_text", return_value=status), mock.patch.object(
+                    self, "call", side_effect=AssertionError("A privileged probe must not invoke the app"),
+                ):
+                    with self.assertRaises(unittest.SkipTest):
+                        SelectionTests.test_picker_spawn_failure_reports_feedback_and_allows_retry(self)
+
+
 class ViewerTests(AppWindowTests):
     fixture = None
     startup_timeout = 20
@@ -1104,6 +1241,14 @@ class ViewerSelectionStateTests(ViewerTests):
     test_populated_list_never_shows_the_empty_notice = SelectionTests.test_populated_list_never_shows_the_empty_notice
     test_deselection_dims_settings_without_hiding_or_resizing_them = SelectionTests.test_deselection_dims_settings_without_hiding_or_resizing_them
     test_empty_selection_keeps_settings_visible_and_disabled = SelectionTests.test_empty_selection_keeps_settings_visible_and_disabled
+    test_row_actions_have_no_unnamed_duplicate_buttons = SelectionTests.test_row_actions_have_no_unnamed_duplicate_buttons
+    test_clear_is_accessible_and_its_default_action_clears = SelectionTests.test_clear_is_accessible_and_its_default_action_clears
+    test_unselected_toolbar_has_no_hidden_clear_gap = SelectionTests.test_unselected_toolbar_has_no_hidden_clear_gap
+    test_toolbar_compress_requires_selection = SelectionTests.test_toolbar_compress_requires_selection
+    test_escape_clears_selection_after_settings_take_focus = SelectionTests.test_escape_clears_selection_after_settings_take_focus
+    test_mixed_segment_options_announce_mixed_values = SelectionTests.test_mixed_segment_options_announce_mixed_values
+    test_invalid_numeric_drafts_do_not_replace_clip_options = SelectionTests.test_invalid_numeric_drafts_do_not_replace_clip_options
+    test_deselected_empty_custom_field_does_not_announce_a_validation_error = SelectionTests.test_deselected_empty_custom_field_does_not_announce_a_validation_error
 
 
 class FooterTests(ViewerTests):

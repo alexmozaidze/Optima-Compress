@@ -164,15 +164,7 @@ export component VideoList inherits Rectangle {
         root.dispatch();
     }
 
-    list-focus := FocusScope {
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                root.clear-selection();
-                return accept;
-            }
-            return reject;
-        }
-    }
+    list-focus := FocusScope { }
 
     refresh-timer := Timer {
         interval: 1ms;

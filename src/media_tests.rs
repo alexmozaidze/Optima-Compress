@@ -99,3 +99,28 @@ fn an_empty_selection_needs_no_media_discovery() {
     assert!(batch.videos.is_empty());
     assert!(batch.rejected.is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn paths_that_cannot_round_trip_through_the_ui_are_rejected() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let directory = TestDirectory::new("non-utf8");
+    let original = directory.file("video.mkv");
+    let path = directory.0.join(OsString::from_vec(b"video-\xff.mkv".to_vec()));
+    write_media(
+        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 ! vp8enc ! matroskamux ! filesink name=output",
+        &original,
+    );
+    std::fs::rename(original, &path).expect("rename video fixture");
+
+    let batch = inspect_files(vec![path.clone()]).expect("inspect non-UTF-8 path");
+    assert!(batch.videos.is_empty(), "{batch:?}");
+    assert_eq!(batch.rejected.len(), 1);
+    assert_eq!(batch.rejected[0].path, path);
+    assert_eq!(
+        batch.rejected[0].error,
+        VideoError::Unreadable("File path is not valid UTF-8.".into())
+    );
+}

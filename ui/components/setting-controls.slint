@@ -113,11 +113,26 @@ export component InputGroup inherits Rectangle {
 export component NumberField inherits TextInput {
     in-out property <string> value <=> root.text;
     in property <length> field-width: 62px;
+    in property <string> value-description;
+    callback value-edited;
+    property <float> number: root.value.to-float();
+    // NOTE: subtracting a non-finite number from itself yields NaN, not zero.
+    property <bool> valid-number: root.value.is-float() && root.number > 0 && root.number - root.number == 0;
 
+    edited => {
+        if root.valid-number {
+            root.value-edited();
+        }
+    }
+
+    accessible-description: !root.enabled ? ""
+        : root.value == "" && root.value-description != "" ? root.value-description
+        : root.valid-number ? "" : "Enter a positive, finite number.";
     width: root.field-width;
     height: Theme.field-height;
-    color: Theme.text;
+    color: root.enabled && !root.valid-number && root.value != "" ? Theme.warning : Theme.text;
     font-size: 1rem;
+    input-type: decimal;
     horizontal-alignment: center;
     vertical-alignment: center;
 }
