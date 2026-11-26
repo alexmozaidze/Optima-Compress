@@ -1403,6 +1403,58 @@ class SelectionActionViewerTests(ViewerTests):
         )
 
 
+class SelectionHostCallbackViewerTests(ViewerTests):
+    fixture = ROOT / "tests/fixtures/audio-overflow.json"
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="selection-host-callbacks-", dir=Path.home() / "tmp/agents")
+        self.addCleanup(directory.cleanup)
+        self.requests = Path(directory.name)
+        super().setUp()
+
+    def command(self):
+        handlers = []
+        for name in ["compress-requested", "cancel-requested", "delete-requested"]:
+            destination = self.requests / name
+            handler = f"sh -c {shlex.quote(f'printf requested > {shlex.quote(str(destination))}')}"
+            handlers.extend(["--on", name, handler])
+        return [
+            "slint-viewer", "--style", "cosmic-dark", "--auto-reload",
+            "--load-data", str(self.fixture),
+            *handlers,
+            "ui/app-window.slint",
+        ]
+
+    def assert_requested(self, name):
+        request = self.requests / name
+        deadline = time.monotonic() + 2
+        while not request.exists():
+            self.assertLess(time.monotonic(), deadline, f"{name} did not invoke the viewer callback")
+            time.sleep(0.02)
+        self.assertEqual(request.read_text(), "requested")
+
+    def test_compress_callback_preserves_the_viewer_state_transition(self):
+        self.click(self.rows[0])
+        self.press_selection_action("Compress selected videos")
+        self.assert_requested("compress-requested")
+        self.assertIn("Compressing · 0%", self.labels(self.rows[0]))
+        self.assertEqual(self.selected(), [True, False, False])
+
+    def test_cancel_callback_preserves_the_viewer_state_transition(self):
+        self.click(self.rows[0])
+        self.press_selection_action("Compress selected videos")
+        self.press_selection_action("Cancel selected videos")
+        self.assert_requested("cancel-requested")
+        self.assertIn("Waiting for compression", self.labels(self.rows[0]))
+        self.assertEqual(self.selected(), [True, False, False])
+
+    def test_delete_callback_runs_before_the_viewer_removes_the_row(self):
+        self.click(self.rows[0])
+        self.press_selection_action("Delete selected videos")
+        self.assert_requested("delete-requested")
+        self.assertEqual(self.visible_file_names(), ["Many_Tracks.mp4", "Single_Track.mp4"])
+
+
 class FooterTests(ViewerTests):
     fixture = ROOT / "tests/fixtures/audio-overflow.json"
 

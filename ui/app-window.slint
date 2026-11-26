@@ -63,6 +63,9 @@ export component AppWindow inherits Window {
     callback files-dropped(data-transfer);
     // NOTE: the host puts a finished clip's output path on the system clipboard.
     callback copy-requested(string);
+    callback compress-requested;
+    callback cancel-requested;
+    callback delete-requested;
     // NOTE: the host opens the system file chooser and appends the picked videos.
     callback add-videos-requested;
     // NOTE: the winit backend never fires the DropArea, so the host tracks the drag itself.
@@ -88,6 +91,9 @@ export component AppWindow inherits Window {
     property <length> requested-settings-height: settings-menu.preferred-height;
 
     out property <int> selected-count: video-list.selected-count;
+    out property <int> selected-waiting-count: video-list.selected-waiting-count;
+    out property <int> selected-compressing-count: video-list.selected-compressing-count;
+    out property <int> selected-finished-count: video-list.selected-finished-count;
     out property <bool> mixed-options: video-list.mixed-options || settings-menu.mixed-audio;
     in-out property <int> codec: EncodingPresets.defaults.codec;
     in-out property <int> frame-rate: EncodingPresets.defaults.frame-rate;
@@ -99,6 +105,10 @@ export component AppWindow inherits Window {
     in-out property <string> custom-height: EncodingPresets.defaults.custom-height;
 
     out property <EncodingOptions> default-options: EncodingPresets.defaults;
+
+    public function refresh-selection-counts(waiting: int, compressing: int, finished: int) {
+        video-list.set-state-counts(waiting, compressing, finished);
+    }
 
     // NOTE: the host supplies paths, display metadata and source-ordered audio. Selection, options and audio flags remain UI-owned.
     in-out property <[ClipData]> clips;
@@ -270,6 +280,9 @@ export component AppWindow inherits Window {
             clips <=> root.clips;
             phone: root.phone;
             copy-requested(path) => { root.copy-requested(path); }
+            compress-requested => { root.compress-requested(); }
+            cancel-requested => { root.cancel-requested(); }
+            delete-requested => { root.delete-requested(); }
             add-videos-requested => { root.add-videos-requested(); }
             selection-changed(options) => {
                 if root.selected-count == 0 { return; }

@@ -10,12 +10,16 @@ use gstreamer_pbutils::{Discoverer, DiscovererAudioInfo, DiscovererInfo, Discove
 pub struct AudioTrack {
     pub name: String,
     pub info: String,
+    pub stream_index: usize,
 }
 
 #[derive(Debug)]
 pub struct VideoFile {
     path: PathBuf,
     size_bytes: u64,
+    width: u32,
+    height: u32,
+    duration: Option<gst::ClockTime>,
     audio_tracks: Vec<AudioTrack>,
 }
 
@@ -26,6 +30,18 @@ impl VideoFile {
 
     pub fn size_bytes(&self) -> u64 {
         self.size_bytes
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    pub fn duration(&self) -> Option<gst::ClockTime> {
+        self.duration
     }
 
     pub fn audio_tracks(&self) -> &[AudioTrack] {
@@ -117,15 +133,22 @@ fn inspect_file(discoverer: &Discoverer, path: &Path) -> Result<VideoFile, Video
     if streams.iter().all(|stream| stream.is_image()) {
         return Err(VideoError::StillImage);
     }
+    let video_stream = streams
+        .iter()
+        .find(|stream| !stream.is_image())
+        .unwrap_or(&streams[0]);
     let audio_tracks = info
         .audio_streams()
         .iter()
         .enumerate()
-        .map(|(index, stream)| audio_track(index + 1, stream))
+        .map(|(index, stream)| audio_track(index, stream))
         .collect();
     Ok(VideoFile {
         path: path.to_path_buf(),
         size_bytes: metadata.len(),
+        width: video_stream.width(),
+        height: video_stream.height(),
+        duration: info.duration(),
         audio_tracks,
     })
 }
@@ -138,7 +161,7 @@ fn audio_track(number: usize, stream: &DiscovererAudioInfo) -> AudioTrack {
         .map(|title| title.get().to_owned())
         .or_else(|| stream.stream_id().map(|id| id.to_string()))
         .filter(|name| !name.is_empty() && name != "Audio")
-        .unwrap_or_else(|| format!("Audio {number}"));
+        .unwrap_or_else(|| format!("Audio {}", number + 1));
     let codec = tags
         .as_ref()
         .and_then(|tags| tags.get::<gst::tags::AudioCodec>())
@@ -156,7 +179,11 @@ fn audio_track(number: usize, stream: &DiscovererAudioInfo) -> AudioTrack {
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ");
-    AudioTrack { name, info }
+    AudioTrack {
+        name,
+        info,
+        stream_index: number,
+    }
 }
 
 fn codec_name(structure: &gst::StructureRef) -> String {

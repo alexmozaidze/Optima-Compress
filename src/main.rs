@@ -11,6 +11,10 @@ use import::Importer;
 
 slint::include_modules!();
 
+#[cfg_attr(feature = "demo-clips", allow(dead_code))]
+mod compress;
+#[cfg_attr(feature = "demo-clips", allow(dead_code))]
+mod compression;
 mod import;
 mod media;
 
@@ -357,6 +361,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     connect_import(&ui, &importer);
     connect_picker(&ui, &importer);
 
+    // NOTE: demo clips have no source files, so their viewer-style state transitions stay local.
+    #[cfg(not(feature = "demo-clips"))]
+    let mut compressor = {
+        let output_directory = compress::default_output_directory()?;
+        let compressor = compression::Compressor::new(&ui, output_directory)?;
+        compression::connect_compression(&ui, &compressor);
+        Some(compressor)
+    };
+
     #[cfg(feature = "demo-clips")]
     demo_clips::seed(&ui);
 
@@ -376,6 +389,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     });
 
     let result = ui.run();
+
+    #[cfg(not(feature = "demo-clips"))]
+    if let Some(compressor) = compressor.as_mut() {
+        compressor.shutdown();
+    }
 
     // NOTE: the worker must be joined while the window's surface is still alive; the thread-local
     // would otherwise only be dropped after `ui`.

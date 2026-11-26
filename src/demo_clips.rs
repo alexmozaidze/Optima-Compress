@@ -2,11 +2,12 @@ use slint::{ModelRc, SharedString, VecModel};
 
 use crate::{AppWindow, AudioTrack, ClipData, ClipState};
 
-fn track(name: &str, info: &str, enabled: bool) -> AudioTrack {
+fn track(stream_index: usize, name: &str, info: &str, enabled: bool) -> AudioTrack {
     AudioTrack {
         name: name.into(),
         info: info.into(),
         enabled,
+        stream_index: stream_index as i32,
     }
 }
 
@@ -51,15 +52,15 @@ pub fn seed(ui: &AppWindow) {
             0.58,
             "",
             vec![
-                track("Game audio", "AAC · Stereo · 48 kHz", true),
-                track("Microphone", "AAC · Mono · 48 kHz", true),
-                track("Party chat", "Opus · Stereo · 48 kHz", false),
-                track("Music", "AAC · Stereo · 48 kHz", false),
-                track("Commentary", "AAC · Mono · 48 kHz", false),
-                track("System audio", "AAC · Stereo · 48 kHz", false),
-                track("Alerts", "AAC · Mono · 48 kHz", false),
-                track("Voice chat", "Opus · Mono · 48 kHz", true),
-                track("Sound effects", "AAC · Stereo · 48 kHz", false),
+                track(0, "Game audio", "AAC · Stereo · 48 kHz", true),
+                track(1, "Microphone", "AAC · Mono · 48 kHz", true),
+                track(2, "Party chat", "Opus · Stereo · 48 kHz", false),
+                track(3, "Music", "AAC · Stereo · 48 kHz", false),
+                track(4, "Commentary", "AAC · Mono · 48 kHz", false),
+                track(5, "System audio", "AAC · Stereo · 48 kHz", false),
+                track(6, "Alerts", "AAC · Mono · 48 kHz", false),
+                track(7, "Voice chat", "Opus · Mono · 48 kHz", true),
+                track(8, "Sound effects", "AAC · Stereo · 48 kHz", false),
             ],
         ),
         clip(
@@ -70,8 +71,8 @@ pub fn seed(ui: &AppWindow) {
             1.0,
             "/home/alex/Videos/Compressed/Friend_Clip.mp4",
             vec![
-                track("Desktop audio", "AAC · Stereo · 48 kHz", true),
-                track("Microphone", "AAC · Mono · 44.1 kHz", true),
+                track(0, "Desktop audio", "AAC · Stereo · 48 kHz", true),
+                track(1, "Microphone", "AAC · Mono · 44.1 kHz", true),
             ],
         ),
     ];

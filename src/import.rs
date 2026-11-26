@@ -133,6 +133,7 @@ fn clip_from_video(video: &VideoFile, options: &EncodingOptions) -> ClipData {
             name: track.name.clone().into(),
             info: track.info.clone().into(),
             enabled: index == 0,
+            stream_index: track.stream_index as i32,
         })
         .collect();
     ClipData {

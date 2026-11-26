@@ -5,6 +5,13 @@ use gst::prelude::*;
 use gstreamer as gst;
 
 static GST_TEST_LOCK: Mutex<()> = Mutex::new(());
+static TEST_UI_INITIALIZED: std::sync::Once = std::sync::Once::new();
+
+pub fn initialize_test_ui() {
+    TEST_UI_INITIALIZED.call_once(|| {
+        i_slint_backend_testing::init_integration_test_with_system_time();
+    });
+}
 
 pub fn lock_gst_tests() -> MutexGuard<'static, ()> {
     GST_TEST_LOCK
@@ -49,6 +56,20 @@ pub fn write_video_with_audio(path: &Path) {
 pub fn write_video_with_two_audio_tracks(path: &Path) {
     write_media(
         "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 ! vp8enc ! matroskamux name=mux ! filesink name=output audiotestsrc num-buffers=3 ! audio/x-raw,rate=44100,channels=1 ! vorbisenc ! mux. audiotestsrc num-buffers=3 ! audio/x-raw,rate=48000,channels=2 ! vorbisenc ! mux.",
+        path,
+    );
+}
+
+pub fn write_compression_video(path: &Path) {
+    write_media(
+        "videotestsrc num-buffers=600 ! video/x-raw,width=320,height=180,framerate=30/1 ! vp8enc ! matroskamux ! filesink name=output",
+        path,
+    );
+}
+
+pub fn write_compression_video_with_two_audio_tracks(path: &Path) {
+    write_media(
+        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 ! vp8enc ! matroskamux name=mux ! filesink name=output audiotestsrc num-buffers=200 ! audio/x-raw,rate=44100,channels=1 ! vorbisenc ! mux. audiotestsrc num-buffers=200 ! audio/x-raw,rate=48000,channels=2 ! vorbisenc ! mux.",
         path,
     );
 }

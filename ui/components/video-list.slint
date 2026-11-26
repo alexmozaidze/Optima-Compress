@@ -21,6 +21,9 @@ export component VideoList inherits Rectangle {
         || root.option-conflicts.resolution || root.option-conflicts.custom-width || root.option-conflicts.custom-height;
     callback selection-changed(EncodingOptions);
     callback copy-requested(string);
+    callback compress-requested;
+    callback cancel-requested;
+    callback delete-requested;
     callback add-videos-requested;
 
     property <bool> marquee-active;
@@ -198,12 +201,14 @@ export component VideoList inherits Rectangle {
 
     public function compress-selected() {
         if root.selected-waiting-count == 0 { return; }
+        root.compress-requested();
         root.request.operation = SelectionOperation.compress-selected;
         root.dispatch();
     }
 
     public function cancel-selected() {
         if root.selected-compressing-count == 0 { return; }
+        root.cancel-requested();
         root.request.operation = SelectionOperation.cancel-selected;
         root.dispatch();
     }
@@ -216,8 +221,16 @@ export component VideoList inherits Rectangle {
 
     public function delete-selected() {
         if root.selected-count == 0 { return; }
+        root.delete-requested();
         root.request.operation = SelectionOperation.delete-selected;
         root.dispatch();
+    }
+
+    public function set-state-counts(waiting: int, compressing: int, finished: int) {
+        root.selected-waiting-count = waiting;
+        root.selected-compressing-count = compressing;
+        root.selected-finished-count = finished;
+        root.selected-count = waiting + compressing + finished;
     }
 
     public function edit-options(field: EncodingField, options: EncodingOptions) {
@@ -319,7 +332,7 @@ export component VideoList inherits Rectangle {
                     }
                     audio-updated(index, enabled) => {
                         let track = clip.audio-tracks[index];
-                        clip.audio-tracks[index] = { name: track.name, info: track.info, enabled: enabled };
+                        clip.audio-tracks[index] = { name: track.name, info: track.info, enabled: enabled, stream-index: track.stream-index };
                     }
                 }
 

@@ -203,7 +203,7 @@ fn picker_results_recover_from_disconnection_and_import_selected_files(
 #[test]
 fn imports_validate_off_thread_preserve_edits_and_report_rejections() {
     let _gst = crate::test_support::lock_gst_tests();
-    i_slint_backend_testing::init_integration_test_with_system_time();
+    crate::test_support::initialize_test_ui();
     let directory = TestDirectory::new("import");
     let video = directory.file("game.mkv");
     let text = directory.file("not-a-video.mp4");
@@ -280,11 +280,13 @@ fn imports_validate_off_thread_preserve_edits_and_report_rejections() {
     assert!(first_audio.info.contains("Vorbis"), "{first_audio:?}");
     assert!(first_audio.info.contains("44.1 kHz"), "{first_audio:?}");
     assert!(first_audio.enabled);
+    assert_eq!(first_audio.stream_index, 0);
     let second_audio = clip.audio_tracks.row_data(1).unwrap();
     assert_eq!(second_audio.name, "Audio 2");
     assert!(second_audio.info.contains("Vorbis"), "{second_audio:?}");
     assert!(second_audio.info.contains("48 kHz"), "{second_audio:?}");
     assert!(!second_audio.enabled);
+    assert_eq!(second_audio.stream_index, 1);
     assert_eq!(clip.options, ui.get_default_options());
     assert!(ui.get_import_message().contains("not-a-video.mp4"));
 
@@ -336,4 +338,6 @@ fn imports_validate_off_thread_preserve_edits_and_report_rejections() {
     picker_results_recover_from_disconnection_and_import_selected_files(&ui, &importer, &video);
     #[cfg(target_os = "linux")]
     picker_callback_imports_successful_results_and_allows_retry(&ui, &importer);
+
+    crate::compression::tests::run_all();
 }
