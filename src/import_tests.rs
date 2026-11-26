@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_support::{TestDirectory, write_video, write_video_with_audio};
+use crate::test_support::{TestDirectory, write_video, write_video_with_two_audio_tracks};
 use slint::{Model, ModelRc, VecModel};
 use std::rc::Rc;
 
@@ -207,7 +207,7 @@ fn imports_validate_off_thread_preserve_edits_and_report_rejections() {
     let directory = TestDirectory::new("import");
     let video = directory.file("game.mkv");
     let text = directory.file("not-a-video.mp4");
-    write_video_with_audio(&video);
+    write_video_with_two_audio_tracks(&video);
     std::fs::write(&text, b"This is not a video.").expect("write non-video fixture");
     let ui = AppWindow::new().expect("create test window");
     let importer = Importer::new(&ui).expect("create test importer");
@@ -274,11 +274,17 @@ fn imports_validate_off_thread_preserve_edits_and_report_rejections() {
     assert_eq!(clip.output_path, "");
     assert_eq!(clip.state, ClipState::Waiting);
     assert_eq!(clip.progress, 0.0);
-    assert_eq!(clip.audio_tracks.row_count(), 1);
-    let audio = clip.audio_tracks.row_data(0).unwrap();
-    assert_eq!(audio.name, "Audio 1");
-    assert!(audio.info.contains("Vorbis"), "{audio:?}");
-    assert!(audio.enabled);
+    assert_eq!(clip.audio_tracks.row_count(), 2);
+    let first_audio = clip.audio_tracks.row_data(0).unwrap();
+    assert_eq!(first_audio.name, "Audio 1");
+    assert!(first_audio.info.contains("Vorbis"), "{first_audio:?}");
+    assert!(first_audio.info.contains("44.1 kHz"), "{first_audio:?}");
+    assert!(first_audio.enabled);
+    let second_audio = clip.audio_tracks.row_data(1).unwrap();
+    assert_eq!(second_audio.name, "Audio 2");
+    assert!(second_audio.info.contains("Vorbis"), "{second_audio:?}");
+    assert!(second_audio.info.contains("48 kHz"), "{second_audio:?}");
+    assert!(!second_audio.enabled);
     assert_eq!(clip.options, ui.get_default_options());
     assert!(ui.get_import_message().contains("not-a-video.mp4"));
 

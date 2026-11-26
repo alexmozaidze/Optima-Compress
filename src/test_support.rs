@@ -46,6 +46,13 @@ pub fn write_video_with_audio(path: &Path) {
     );
 }
 
+pub fn write_video_with_two_audio_tracks(path: &Path) {
+    write_media(
+        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 ! vp8enc ! matroskamux name=mux ! filesink name=output audiotestsrc num-buffers=3 ! audio/x-raw,rate=44100,channels=1 ! vorbisenc ! mux. audiotestsrc num-buffers=3 ! audio/x-raw,rate=48000,channels=2 ! vorbisenc ! mux.",
+        path,
+    );
+}
+
 pub fn write_audio(path: &Path) {
     write_media(
         "audiotestsrc num-buffers=3 ! wavenc ! filesink name=output",

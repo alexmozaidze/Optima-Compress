@@ -3,14 +3,64 @@ import { ClipData, EncodingOptions, EncodingField, EncodingPresets } from "clip-
 import { DropTarget } from "components/drop-target.slint";
 import { VideoList } from "components/video-list.slint";
 import { SelectionSettings } from "components/selection-settings.slint";
-import { ButtonFocusArea } from "components/primitives.slint";
+import { ButtonFocusArea, ClickFocusArea } from "components/primitives.slint";
 import { ImportFeedback } from "components/import-feedback.slint";
+
+component SelectionActionButton inherits Rectangle {
+    in property <image> icon;
+    in property <color> tint;
+    in property <string> label;
+    in property <string> action-name;
+    in property <bool> enabled: true;
+    in property <bool> compact: false;
+    callback activated;
+
+    width: root.compact ? Theme.compact-control-height : action-text.preferred-width + 32px;
+    height: Theme.compact-control-height;
+    accessible-role: button;
+    accessible-label: root.action-name;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.activated(); } }
+    border-radius: Theme.radius-control;
+    border-width: action-touch.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+    background: root.enabled
+        ? root.tint.with-alpha(action-touch.has-hover ? 0.28 : 0.14)
+        : Theme.card-bg.with-alpha(0.35);
+    opacity: root.enabled ? 1 : 0.45;
+
+    action-icon := Image {
+        x: root.compact ? (parent.width - self.width) / 2 : 6px;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        source: root.icon;
+        image-rendering: smooth;
+        colorize: root.enabled ? root.tint : Theme.text-dim;
+    }
+
+    action-text := Text {
+        x: action-icon.x + action-icon.width + 6px;
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.label;
+        color: root.enabled ? Theme.text : Theme.text-dim;
+        font-size: Theme.font-size-small;
+        vertical-alignment: center;
+        visible: !root.compact;
+    }
+
+    action-touch := ClickFocusArea {
+        enabled: root.enabled;
+        keyboard-focusable: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.activated(); }
+    }
+}
 
 export component AppWindow inherits Window {
     // NOTE: the host decodes drops and appends unselected clips with default-options.
     callback files-dropped(data-transfer);
-    // NOTE: the host reads selected items' source-path, options and enabled audio tracks from clips.
-    callback compress-requested;
     // NOTE: the host puts a finished clip's output path on the system clipboard.
     callback copy-requested(string);
     // NOTE: the host opens the system file chooser and appends the picked videos.
@@ -59,6 +109,10 @@ export component AppWindow inherits Window {
         key-pressed(event) => {
             if event.text == Key.Escape {
                 video-list.clear-selection();
+                return accept;
+            }
+            if event.text == Key.A && event.modifiers.control {
+                video-list.select-all();
                 return accept;
             }
             return reject;
@@ -139,39 +193,68 @@ export component AppWindow inherits Window {
                         clicked => { video-list.clear-selection(); }
                     }
                 }
-                compress-button := Rectangle {
-                    width: compress-label.preferred-width + 28px;
-                    height: Math.max(Theme.compact-control-height, compress-label.preferred-height + 8px);
-                    border-radius: Theme.radius-control;
-                    background: compress-touch.has-hover ? Theme.accent-hover : Theme.accent;
-                    border-width: compress-touch.has-focus ? 2px : 0px;
-                    border-color: Theme.text-on-accent;
-                    opacity: root.selected-count > 0 ? 1 : 0.45;
+            }
+        }
 
-                    compress-label := Text {
-                        text: "Compress";
-                        color: Theme.text-on-accent;
-                        font-size: Theme.font-size-small;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
+        selection-actions := Rectangle {
+            x: 0px;
+            y: selection-toolbar.y + selection-toolbar.height;
+            width: root.width;
+            height: selection-actions-content.min-height;
+            clip: true;
+            background: Theme.toolbar-bg;
 
-                    compress-touch := ButtonFocusArea {
-                        enabled: root.selected-count > 0;
-                        mouse-cursor: pointer;
-                        accessible-label: "Compress";
-                        accessible-enabled: root.selected-count > 0;
-                        accessible-action-default => { root.compress-requested(); }
-                        clicked => { root.compress-requested(); }
-                    }
+            selection-actions-content := FlexboxLayout {
+                padding-left: Theme.video-list-inset;
+                padding-right: Theme.video-list-inset;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 8px;
+                flex-wrap: no-wrap;
+                cross-axis-alignment: center;
+
+                SelectionActionButton {
+                    icon: @image-url("icons/compress.svg");
+                    tint: Theme.accent;
+                    label: "Compress";
+                    action-name: "Compress selected videos";
+                    enabled: video-list.selected-waiting-count > 0;
+                    compact: root.phone;
+                    activated => { video-list.compress-selected(); }
+                }
+                SelectionActionButton {
+                    icon: @image-url("icons/close.svg");
+                    tint: Theme.text-dim;
+                    label: "Cancel";
+                    action-name: "Cancel selected videos";
+                    enabled: video-list.selected-compressing-count > 0;
+                    compact: root.phone;
+                    activated => { video-list.cancel-selected(); }
+                }
+                SelectionActionButton {
+                    icon: @image-url("icons/copy.svg");
+                    tint: Theme.success;
+                    label: "Copy";
+                    action-name: "Copy selected videos";
+                    enabled: video-list.selected-finished-count > 0;
+                    compact: root.phone;
+                    activated => { video-list.copy-selected(); }
+                }
+                SelectionActionButton {
+                    icon: @image-url("icons/trash.svg");
+                    tint: Theme.danger;
+                    label: "Delete";
+                    action-name: "Delete selected videos";
+                    enabled: root.selected-count > 0;
+                    compact: root.phone;
+                    activated => { video-list.delete-selected(); }
                 }
             }
         }
 
         import-feedback := ImportFeedback {
             x: 0px;
-            y: selection-toolbar.y + selection-toolbar.height;
+            y: selection-actions.y + selection-actions.height;
             width: root.width;
             height-limit: Math.max(0px, Math.min(root.height * 0.2, (settings-panel.y - self.y) / 2));
             message <=> root.import-message;

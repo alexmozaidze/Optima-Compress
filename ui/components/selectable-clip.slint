@@ -53,6 +53,14 @@ export component SelectableClip inherits ClipRow {
     pure function next-selection() -> bool {
         if root.request.operation == SelectionOperation.clear { return false; }
         if root.request.operation == SelectionOperation.cancel { return root.previous-selection; }
+        if root.request.operation == SelectionOperation.select-all { return true; }
+        if root.request.operation == SelectionOperation.compress-selected
+            || root.request.operation == SelectionOperation.cancel-selected
+            || root.request.operation == SelectionOperation.copy-selected
+            || root.request.operation == SelectionOperation.delete-selected
+        {
+            return root.selected;
+        }
         if root.is-edit-operation() { return root.selected; }
         if root.request.operation == SelectionOperation.refresh { return root.selected; }
         if root.request.operation == SelectionOperation.box {

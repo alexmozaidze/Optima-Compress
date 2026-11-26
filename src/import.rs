@@ -128,10 +128,11 @@ fn clip_from_video(video: &VideoFile, options: &EncodingOptions) -> ClipData {
     let audio_tracks: Vec<AudioTrack> = video
         .audio_tracks()
         .iter()
-        .map(|track| AudioTrack {
+        .enumerate()
+        .map(|(index, track)| AudioTrack {
             name: track.name.clone().into(),
             info: track.info.clone().into(),
-            enabled: true,
+            enabled: index == 0,
         })
         .collect();
     ClipData {

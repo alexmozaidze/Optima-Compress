@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { AudioTrack, ClipState } from "../clip-model.slint";
-import { ButtonFocusArea, Divider } from "primitives.slint";
+import { Divider } from "primitives.slint";
 
 component VideoThumb inherits Rectangle {
     in property <ClipState> state: ClipState.waiting;
@@ -162,38 +162,6 @@ component EncodingFooter inherits GridLayout {
     }
 }
 
-component RowActionButton inherits Rectangle {
-    in property <image> icon;
-    in property <color> tint;
-    in property <string> action-label;
-    in property <string> tooltip;
-    callback activated;
-
-    width: 32px;
-    height: 32px;
-    border-radius: self.width / 2;
-    border-width: action-touch.has-focus ? 2px : 0px;
-    border-color: Theme.accent;
-    background: root.tint.with-alpha(action-touch.has-hover ? 0.28 : 0.14);
-
-    Image {
-        width: 16px;
-        height: 16px;
-        source: root.icon;
-        image-rendering: smooth;
-        colorize: root.tint;
-    }
-    action-touch := ButtonFocusArea {
-        mouse-cursor: pointer;
-        accessible-label: root.action-label;
-        accessible-action-default => { root.activated(); }
-        clicked => { root.activated(); }
-        Tooltip {
-            text: @markdown("\{root.tooltip}");
-        }
-    }
-}
-
 export component ClipRow inherits Rectangle {
     in property <string> file-name;
     in property <string> metadata;
@@ -208,10 +176,6 @@ export component ClipRow inherits Rectangle {
     in property <bool> phone;
     in property <bool> selected;
 
-    callback compress-requested;
-    callback cancel-requested;
-    callback copy-requested;
-    callback delete-requested;
     callback activated(KeyboardModifiers);
 
     forward-focus: row-focus;
@@ -320,44 +284,6 @@ export component ClipRow inherits Rectangle {
                         color: root.status-color;
                         font-size: 1rem;
                         wrap: word-wrap;
-                    }
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 0;
-
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 8px;
-
-                    if root.state == ClipState.waiting : RowActionButton {
-                        icon: @image-url("../icons/compress.svg");
-                        tint: Theme.accent;
-                        action-label: "Compress " + root.file-name;
-                        tooltip: "Compress this video";
-                        activated => { root.compress-requested(); }
-                    }
-                    if root.state == ClipState.compressing : RowActionButton {
-                        icon: @image-url("../icons/close.svg");
-                        tint: Theme.text-dim;
-                        action-label: "Cancel " + root.file-name;
-                        tooltip: "Cancel compression";
-                        activated => { root.cancel-requested(); }
-                    }
-                    if root.state == ClipState.finished : RowActionButton {
-                        icon: @image-url("../icons/copy.svg");
-                        tint: Theme.success;
-                        action-label: "Copy " + root.file-name;
-                        tooltip: "Copy the compressed file path";
-                        activated => { root.copy-requested(); }
-                    }
-                    delete-button := RowActionButton {
-                        icon: @image-url("../icons/trash.svg");
-                        tint: Theme.danger;
-                        action-label: "Delete " + root.file-name;
-                        tooltip: "Remove from the list";
-                        activated => { root.delete-requested(); }
                     }
                 }
             }

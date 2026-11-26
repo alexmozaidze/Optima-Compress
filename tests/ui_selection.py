@@ -48,12 +48,21 @@ def start_virtual_display():
 class AppWindowTests(unittest.TestCase):
     startup_timeout = 10
     expected_row_count = 3
+    selection_action_names = [
+        "Compress selected videos", "Cancel selected videos",
+        "Copy selected videos", "Delete selected videos",
+    ]
 
     def command(self):
         return [ROOT / "target/debug/slint-rust-template"]
 
     def environment(self, port):
-        return {**os.environ, "SLINT_BACKEND": "headless", "SLINT_MCP_PORT": str(port)}
+        environment = {
+            key: value for key, value in os.environ.items()
+            if key not in {"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"}
+        }
+        environment.update(SLINT_BACKEND="headless", SLINT_MCP_PORT=str(port))
+        return environment
 
     def setUp(self):
         with socket.socket() as listener:
@@ -155,6 +164,56 @@ class AppWindowTests(unittest.TestCase):
 
     def selected(self):
         return [self.call("get_element_properties", elementHandle=row).get("accessibleItemSelected", False) for row in self.rows]
+
+    def visible_file_names(self):
+        elements = self.call("get_element_tree", elementHandle=self.root, maxElements=1000)["elements"]
+        return [entry["accessibleLabel"] for entry in elements if entry.get("accessibleRole") == "ListItem"]
+
+    def selection_action(self, label):
+        elements = self.call("get_element_tree", elementHandle=self.root, maxElements=1000)["elements"]
+        return next(
+            entry for entry in elements
+            if entry.get("accessibleRole") == "Button" and entry.get("accessibleLabel") == label
+        )
+
+    def press_selection_action(self, label):
+        self.click(self.selection_action(label)["handle"])
+
+    def selection_actions(self):
+        handles = self.call(
+            "find_elements_by_id", windowHandle=self.window,
+            elementsId="AppWindow::selection-actions",
+        ).get("elementHandles", [])
+        if not handles:
+            return {}
+        elements = self.call("get_element_tree", elementHandle=handles[0], maxElements=100)["elements"]
+        return {
+            entry["accessibleLabel"]: entry for entry in elements
+            if entry.get("accessibleRole") == "Button"
+        }
+
+    def selection_action_labels(self):
+        return list(self.selection_actions())
+
+    def selection_action_states(self):
+        return {
+            label: self.call(
+                "get_element_properties", elementHandle=action["handle"],
+            ).get("accessibleEnabled", False)
+            for label, action in self.selection_actions().items()
+        }
+
+    def assert_selection_actions(self, *enabled_labels):
+        self.assertEqual(self.selection_action_labels(), self.selection_action_names)
+        self.assertEqual(
+            self.selection_action_states(),
+            {label: label in enabled_labels for label in self.selection_action_names},
+        )
+
+    def press_control_a(self):
+        self.call("dispatch_key_event", windowHandle=self.window, text="\u0011", eventType=1)
+        self.call("dispatch_key_event", windowHandle=self.window, text="a")
+        self.call("dispatch_key_event", windowHandle=self.window, text="\u0011", eventType=2)
 
     def labels(self, element=None):
         if element in self.rows:
@@ -346,13 +405,12 @@ class SelectionTests(AppWindowTests):
             if self.process.poll() is None:
                 resource.prlimit(self.process.pid, resource.RLIMIT_NPROC, limit)
 
-    def test_row_actions_have_no_unnamed_duplicate_buttons(self):
+    def test_video_rows_have_no_action_buttons(self):
         for row in self.rows:
             self.reveal_row(row)
             elements = self.call("get_element_tree", elementHandle=row, maxElements=500)["elements"]
             buttons = [element for element in elements if element.get("accessibleRole") == "Button"]
-            self.assertEqual(len(buttons), 2, buttons)
-            self.assertTrue(all(button.get("accessibleLabel") for button in buttons), buttons)
+            self.assertEqual(buttons, [])
 
     def test_clear_is_accessible_and_its_default_action_clears(self):
         self.click(self.rows[0])
@@ -363,19 +421,38 @@ class SelectionTests(AppWindowTests):
         self.call("invoke_accessibility_action", elementHandle=clear, action="Default_")
         self.assertEqual(self.selected(), [False, False, False])
 
-    def test_unselected_toolbar_has_no_hidden_clear_gap(self):
-        add = self.call("get_element_properties", elementHandle=self.find("AppWindow::add-touch"))
-        compress = self.call("get_element_properties", elementHandle=self.find("AppWindow::compress-touch"))
-        gap = compress["absolutePosition"]["x"] - add["absolutePosition"]["x"] - add["size"]["width"]
-        self.assertAlmostEqual(gap, 12, delta=0.1)
+    def test_unselected_toolbar_keeps_selection_actions_disabled(self):
+        toolbar = self.find("AppWindow::selection-toolbar")
+        elements = self.call("get_element_tree", elementHandle=toolbar, maxElements=100)["elements"]
+        buttons = [entry for entry in elements if entry.get("accessibleRole") == "Button"]
+        self.assertEqual([button["accessibleLabel"] for button in buttons], ["Add videos"])
+        self.assert_selection_actions()
+        actions = list(self.selection_actions().values())
+        centers = [
+            action["absolutePosition"]["y"] + action["size"]["height"] / 2
+            for action in actions
+        ]
+        self.assertLess(max(centers) - min(centers), 1)
 
-    def test_toolbar_compress_requires_selection(self):
-        button = self.find("AppWindow::compress-touch")
-        self.assertFalse(self.call("get_element_properties", elementHandle=button).get("accessibleEnabled", False))
+    def test_selection_actions_match_selected_video_states(self):
+        self.assert_selection_actions()
         self.click(self.rows[0])
-        self.assertTrue(self.call("get_element_properties", elementHandle=button).get("accessibleEnabled", False))
+        self.assert_selection_actions("Compress selected videos", "Delete selected videos")
+        self.click(self.rows[1], control=True)
+        self.assert_selection_actions(
+            "Compress selected videos", "Cancel selected videos", "Delete selected videos",
+        )
+        self.click(self.rows[2], control=True)
+        self.assert_selection_actions(*self.selection_action_names)
         self.click(self.find("AppWindow::clear-touch"))
-        self.assertFalse(self.call("get_element_properties", elementHandle=button).get("accessibleEnabled", False))
+        self.assert_selection_actions()
+
+    def test_ctrl_a_selects_all_videos_and_plain_a_does_not(self):
+        self.press_control_a()
+        self.assertEqual(self.selected(), [True, True, True])
+        self.call("dispatch_key_event", windowHandle=self.window, text="\u001b")
+        self.call("dispatch_key_event", windowHandle=self.window, text="a")
+        self.assertEqual(self.selected(), [False, False, False])
 
     def test_escape_clears_selection_after_settings_take_focus(self):
         self.click(self.rows[0])
@@ -484,84 +561,73 @@ class SelectionTests(AppWindowTests):
         self.assertEqual(self.checked_options("SelectionSettings::frame-rate-bar"), ["Custom"])
         self.assertEqual(self.value("SelectionSettings::frame-rate-input"), "48")
 
-    def visible_file_names(self):
-        elements = self.call("get_element_tree", elementHandle=self.root, maxElements=1000)["elements"]
-        return [entry["accessibleLabel"] for entry in elements if entry.get("accessibleRole") == "ListItem"]
-
-    def press_row_action(self, label):
-        elements = self.call("get_element_tree", elementHandle=self.root, maxElements=1000)["elements"]
-        action = next(entry for entry in elements if entry.get("accessibleLabel") == label)
-        self.click(action["handle"])
-
-    def test_delete_button_removes_that_video(self):
+    def test_delete_action_removes_only_selected_videos(self):
         toolbar = self.find("AppWindow::selection-toolbar")
         self.assertNotIn("video selected", self.labels(toolbar))
-        self.press_row_action("Delete ShadowPlay_Clip_01.mp4")
+        self.click(self.rows[0])
+        self.press_selection_action("Delete selected videos")
         self.assertEqual(self.visible_file_names(), ["Ranked_Highlights.mp4", "Friend_Clip.mp4"])
         self.assertIn("2 videos", self.labels(toolbar))
+        self.assert_selection_actions()
 
-    def test_deleting_a_selected_video_keeps_the_other_selection(self):
+    def test_deleting_selected_videos_removes_the_whole_selection(self):
         toolbar = self.find("AppWindow::selection-toolbar")
         self.click(self.rows[0])
         self.click(self.rows[1], control=True)
         self.assertIn("2 videos selected", self.labels(toolbar))
-        self.press_row_action("Delete ShadowPlay_Clip_01.mp4")
-        self.assertIn("1 video selected", self.labels(toolbar))
-        rows = [
-            entry for entry in self.call("get_element_tree", elementHandle=self.root, maxElements=1000)["elements"]
-            if entry.get("accessibleRole") == "ListItem"
-        ]
-        self.assertEqual(
-            [(entry["accessibleLabel"], entry.get("accessibleItemSelected", False)) for entry in rows],
-            [("Ranked_Highlights.mp4", True), ("Friend_Clip.mp4", False)],
-        )
+        self.press_selection_action("Delete selected videos")
+        self.assertIn("1 video", self.labels(toolbar))
+        self.assertEqual(self.visible_file_names(), ["Friend_Clip.mp4"])
+        self.assert_selection_actions()
 
     def test_deleting_every_video_reaches_the_empty_state(self):
-        list_scroll = self.find("VideoList::list-scroll")
-        for _ in range(self.expected_row_count):
-            self.call("scroll_element", elementHandle=list_scroll, deltaY=10000, deltaX=0)
-            elements = self.call("get_element_tree", elementHandle=self.root, maxElements=1000)["elements"]
-            delete = next(
-                entry["accessibleLabel"] for entry in elements
-                if entry.get("accessibleLabel", "").startswith("Delete ") and entry.get("accessibleRole") == "Button"
-            )
-            self.press_row_action(delete)
+        self.press_control_a()
+        self.press_selection_action("Delete selected videos")
         self.assertEqual(self.visible_file_names(), [])
         self.assertIn("Add videos", self.labels(self.find("AppWindow::video-list")))
-        elements = self.call("get_element_tree", elementHandle=self.root, maxElements=1000)["elements"]
-        compress = next(
-            entry for entry in elements
-            if entry.get("accessibleLabel") == "Compress" and entry.get("accessibleRole") == "Button"
-        )
-        self.assertFalse(compress.get("accessibleEnabled", False))
+        self.assert_selection_actions()
+        self.assertIn("0 videos", self.labels(self.find("AppWindow::selection-toolbar")))
 
-    def test_compress_action_starts_only_that_video(self):
-        self.reveal_row(self.rows[0])
-        self.press_row_action("Compress ShadowPlay_Clip_01.mp4")
-        labels = self.labels(self.rows[0])
-        self.assertIn("Compressing · 0%", labels)
-        self.assertIn("Cancel ShadowPlay_Clip_01.mp4", labels)
-        self.assertNotIn("Compress ShadowPlay_Clip_01.mp4", labels)
+    def test_compress_action_starts_only_the_selected_waiting_video(self):
+        self.click(self.rows[0])
+        self.press_selection_action("Compress selected videos")
+        self.assertIn("Compressing · 0%", self.labels(self.rows[0]))
         self.assertIn("Compressing · 58%", self.labels(self.rows[1]))
         self.assertIn("Ready to copy", self.labels(self.rows[2]))
-        self.assertEqual(self.selected(), [False, False, False])
+        self.assertEqual(self.selected(), [True, False, False])
+        self.assert_selection_actions("Cancel selected videos", "Delete selected videos")
 
-    def test_cancel_action_returns_that_video_to_waiting(self):
-        self.reveal_row(self.rows[1])
-        self.press_row_action("Cancel Ranked_Highlights.mp4")
-        labels = self.labels(self.rows[1])
-        self.assertIn("Waiting for compression", labels)
-        self.assertIn("Compress Ranked_Highlights.mp4", labels)
-        self.assertNotIn("Cancel Ranked_Highlights.mp4", labels)
+    def test_cancel_action_returns_the_selected_video_to_waiting(self):
+        self.click(self.rows[1])
+        self.press_selection_action("Cancel selected videos")
+        self.assertIn("Waiting for compression", self.labels(self.rows[1]))
+        self.assertIn("Waiting for compression", self.labels(self.rows[0]))
+        self.assertEqual(self.selected(), [False, True, False])
+        self.assert_selection_actions("Compress selected videos", "Delete selected videos")
+
+    def test_finished_selection_offers_copy_instead_of_compress(self):
+        self.click(self.rows[2])
+        self.assert_selection_actions("Copy selected videos", "Delete selected videos")
+        self.assertIn("Ready to copy", self.labels(self.rows[2]))
         self.assertIn("Waiting for compression", self.labels(self.rows[0]))
 
-    def test_finished_row_offers_copy_instead_of_compress(self):
-        self.reveal_row(self.rows[2])
-        labels = self.labels(self.rows[2])
-        self.assertIn("Copy Friend_Clip.mp4", labels)
-        self.assertNotIn("Compress Friend_Clip.mp4", labels)
-        self.assertNotIn("Cancel Friend_Clip.mp4", labels)
+    def test_bulk_state_actions_apply_to_every_matching_selected_video(self):
+        self.press_control_a()
+        self.press_selection_action("Compress selected videos")
+        self.assertIn("Compressing · 0%", self.labels(self.rows[0]))
+        self.assertIn("Compressing · 58%", self.labels(self.rows[1]))
+        self.assertIn("Ready to copy", self.labels(self.rows[2]))
+        self.assertEqual(self.selected(), [True, True, True])
+        self.assert_selection_actions(
+            "Cancel selected videos", "Copy selected videos", "Delete selected videos",
+        )
+        self.press_selection_action("Cancel selected videos")
         self.assertIn("Waiting for compression", self.labels(self.rows[0]))
+        self.assertIn("Waiting for compression", self.labels(self.rows[1]))
+        self.assertIn("Ready to copy", self.labels(self.rows[2]))
+        self.assert_selection_actions(
+            "Compress selected videos", "Copy selected videos", "Delete selected videos",
+        )
 
     def test_toolbar_offers_add_videos(self):
         toolbar = self.find("AppWindow::selection-toolbar")
@@ -573,12 +639,19 @@ class SelectionTests(AppWindowTests):
         self.assertTrue(add.get("accessibleEnabled", True))
         self.assertIn("3 videos", self.labels(toolbar))
 
-    def test_selection_toolbar_sits_above_the_videos_not_in_the_settings(self):
+    def test_selection_actions_sit_between_the_toolbar_and_videos(self):
         self.click(self.rows[1])
         toolbar = self.find("AppWindow::selection-toolbar")
-        bounds = self.call("get_element_properties", elementHandle=toolbar)
+        actions = self.find("AppWindow::selection-actions")
+        toolbar_bounds = self.call("get_element_properties", elementHandle=toolbar)
+        action_bounds = self.call("get_element_properties", elementHandle=actions)
         videos = self.call("get_element_properties", elementHandle=self.find("AppWindow::video-list"))
-        self.assertAlmostEqual(bounds["absolutePosition"].get("y", 0) + bounds["size"]["height"], videos["absolutePosition"]["y"], delta=0.1)
+        toolbar_bottom = toolbar_bounds["absolutePosition"].get("y", 0) + toolbar_bounds["size"]["height"]
+        self.assertAlmostEqual(action_bounds["absolutePosition"].get("y", 0), toolbar_bottom, delta=0.1)
+        self.assertAlmostEqual(
+            action_bounds["absolutePosition"].get("y", 0) + action_bounds["size"]["height"],
+            videos["absolutePosition"]["y"], delta=0.1,
+        )
         self.assertIn("1 video selected", self.labels(toolbar))
         self.assertIn("Clear", self.labels(toolbar))
         panel = self.find("AppWindow::settings-panel")
@@ -1265,10 +1338,11 @@ class ViewerSelectionStateTests(ViewerTests):
     test_populated_list_never_shows_the_empty_notice = SelectionTests.test_populated_list_never_shows_the_empty_notice
     test_deselection_dims_settings_without_hiding_or_resizing_them = SelectionTests.test_deselection_dims_settings_without_hiding_or_resizing_them
     test_empty_selection_keeps_settings_visible_and_disabled = SelectionTests.test_empty_selection_keeps_settings_visible_and_disabled
-    test_row_actions_have_no_unnamed_duplicate_buttons = SelectionTests.test_row_actions_have_no_unnamed_duplicate_buttons
+    test_video_rows_have_no_action_buttons = SelectionTests.test_video_rows_have_no_action_buttons
     test_clear_is_accessible_and_its_default_action_clears = SelectionTests.test_clear_is_accessible_and_its_default_action_clears
-    test_unselected_toolbar_has_no_hidden_clear_gap = SelectionTests.test_unselected_toolbar_has_no_hidden_clear_gap
-    test_toolbar_compress_requires_selection = SelectionTests.test_toolbar_compress_requires_selection
+    test_unselected_toolbar_keeps_selection_actions_disabled = SelectionTests.test_unselected_toolbar_keeps_selection_actions_disabled
+    test_ctrl_a_selects_all_videos_and_plain_a_does_not = SelectionTests.test_ctrl_a_selects_all_videos_and_plain_a_does_not
+    test_deleting_every_video_reaches_the_empty_state = SelectionTests.test_deleting_every_video_reaches_the_empty_state
     test_escape_clears_selection_after_settings_take_focus = SelectionTests.test_escape_clears_selection_after_settings_take_focus
     test_mixed_segment_options_announce_mixed_values = SelectionTests.test_mixed_segment_options_announce_mixed_values
     test_invalid_numeric_drafts_do_not_replace_clip_options = SelectionTests.test_invalid_numeric_drafts_do_not_replace_clip_options
@@ -1282,6 +1356,51 @@ class ViewerSelectionStateTests(ViewerTests):
     test_shift_box_adds_without_clearing = SelectionTests.test_shift_box_adds_without_clearing
     test_settings_follow_selection_before_box_drag_finishes = SelectionTests.test_settings_follow_selection_before_box_drag_finishes
     sample_selection = SelectionTests.sample_selection
+
+    def test_delete_action_removes_only_the_selected_video(self):
+        self.click(self.rows[0])
+        self.press_selection_action("Delete selected videos")
+        self.assertEqual(self.visible_file_names(), ["Many_Tracks.mp4", "Single_Track.mp4"])
+        self.assert_selection_actions()
+
+    def test_compress_action_starts_the_selected_video(self):
+        self.click(self.rows[0])
+        self.press_selection_action("Compress selected videos")
+        self.assertIn("Compressing · 0%", self.labels(self.rows[0]))
+        self.assertIn("Waiting for compression", self.labels(self.rows[1]))
+        self.assertIn("Waiting for compression", self.labels(self.rows[2]))
+        self.assertEqual(self.selected(), [True, False, False])
+
+
+class SelectionActionViewerTests(ViewerTests):
+    fixture = ROOT / "tests/fixtures/selection-actions.json"
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="selection-actions-", dir=Path.home() / "tmp/agents")
+        self.addCleanup(directory.cleanup)
+        self.copy_request = Path(directory.name) / "copy-request"
+        super().setUp()
+
+    def command(self):
+        handler = f"sh -c {shlex.quote(f'printf %s \"$1\" > {shlex.quote(str(self.copy_request))}')}"
+        return [
+            "slint-viewer", "--style", "cosmic-dark", "--auto-reload",
+            "--load-data", str(self.fixture),
+            "--on", "copy-requested", handler,
+            "ui/app-window.slint",
+        ]
+
+    def test_copy_action_copies_every_selected_output_path(self):
+        self.press_control_a()
+        self.press_selection_action("Copy selected videos")
+        deadline = time.monotonic() + 2
+        while not self.copy_request.exists():
+            self.assertLess(time.monotonic(), deadline, "Copy action did not invoke the viewer callback")
+            time.sleep(0.02)
+        self.assertEqual(
+            self.copy_request.read_text(),
+            "/tmp/first.mp4\n/tmp/second.mp4\n/tmp/third.mp4",
+        )
 
 
 class FooterTests(ViewerTests):
@@ -1434,6 +1553,21 @@ class FooterNarrowTests(FooterResponsiveTests):
 
     test_footer_values_and_audio_numbers_stay_inside_the_card = FooterResponsiveTests.assert_footer_contents_fit
     test_last_audio_track_toggle_does_not_resize_the_video_row = FooterTests.assert_last_audio_track_keeps_row_height
+
+    def test_selection_actions_stay_on_one_row_at_narrow_width(self):
+        self.assert_selection_actions()
+        actions = list(self.selection_actions().values())
+        centers = [
+            action["absolutePosition"]["y"] + action["size"]["height"] / 2
+            for action in actions
+        ]
+        self.assertLess(max(centers) - min(centers), 1)
+        for action in actions:
+            self.assertGreaterEqual(action["absolutePosition"].get("x", 0), 0)
+            self.assertLessEqual(
+                action["absolutePosition"].get("x", 0) + action["size"]["width"],
+                self.expected_size["width"],
+            )
 
 
 class FooterLargeTextTests(FooterResponsiveTests):
@@ -1603,14 +1737,8 @@ class AddVideoEntryTests(AddVideoEntryWindow):
         self.assert_entry_opens_chooser()
 
     def test_entry_remains_clickable_after_deleting_every_video(self):
-        for _ in range(self.expected_row_count):
-            self.call("scroll_element", elementHandle=self.find("VideoList::list-scroll"), deltaY=10000, deltaX=0)
-            elements = self.call("get_element_tree", elementHandle=self.root, maxElements=1000)["elements"]
-            delete = next(
-                entry for entry in elements
-                if entry.get("accessibleRole") == "Button" and entry.get("accessibleLabel", "").startswith("Delete ")
-            )
-            self.click(delete["handle"])
+        self.press_control_a()
+        self.press_selection_action("Delete selected videos")
         self.assertIn("0 videos", self.labels(self.find("AppWindow::selection-toolbar")))
         self.assert_entry_opens_chooser()
 
