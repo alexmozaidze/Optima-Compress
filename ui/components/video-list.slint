@@ -249,7 +249,7 @@ export component VideoList inherits Rectangle {
                     height: Math.max(9.5rem, add-videos-copy.min-height + 20px);
                     border-radius: Theme.radius-card;
                     border-width: 1px;
-                    border-color: add-videos-touch.has-hover ? Theme.accent : Theme.outline;
+                    border-color: add-videos-touch.has-hover || add-videos-touch.has-focus ? Theme.accent : Theme.outline;
                     background: add-videos-touch.has-hover ? Theme.card-bg : transparent;
                     accessible-role: button;
                     accessible-label: "Add videos";
@@ -282,6 +282,7 @@ export component VideoList inherits Rectangle {
                         }
                     }
                     add-videos-touch := ClickFocusArea {
+                        keyboard-focusable: true;
                         mouse-cursor: pointer;
                         clicked => { root.add-videos-requested(); }
                     }

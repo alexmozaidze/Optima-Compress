@@ -1,5 +1,7 @@
 use super::*;
-use crate::test_support::{TestDirectory, write_audio, write_image, write_video};
+use crate::test_support::{
+    TestDirectory, write_audio, write_image, write_video, write_video_with_audio,
+};
 
 #[test]
 fn content_not_extension_decides_which_files_in_a_mixed_batch_are_videos() {
@@ -88,6 +90,61 @@ fn content_not_extension_decides_which_files_in_a_mixed_batch_are_videos() {
             "{rejection:?}"
         );
     }
+}
+
+#[test]
+fn video_imports_expose_audio_track_metadata() {
+    let _gst = crate::test_support::lock_gst_tests();
+    let directory = TestDirectory::new("audio-metadata");
+    let video = directory.file("with-audio.mkv");
+    write_video_with_audio(&video);
+
+    let batch = inspect_files(vec![video]).expect("inspect video with audio");
+    assert_eq!(batch.videos.len(), 1, "{batch:?}");
+    let tracks = batch.videos[0].audio_tracks();
+    assert_eq!(tracks.len(), 1, "{tracks:?}");
+    assert_eq!(tracks[0].name, "Audio 1");
+    assert!(tracks[0].info.contains("Vorbis"), "{tracks:?}");
+    assert!(tracks[0].info.contains("Mono"), "{tracks:?}");
+    assert!(tracks[0].info.contains("44.1 kHz"), "{tracks:?}");
+}
+
+#[test]
+fn audio_metadata_formatters_preserve_codec_layout_and_rate() {
+    use gstreamer_audio::AudioChannelPosition as Position;
+
+    let _gst = crate::test_support::lock_gst_tests();
+    gst::init().expect("initialize GStreamer for metadata formatting");
+    let mp3 = gst::Structure::builder("audio/mpeg")
+        .field("mpegversion", 1i32)
+        .build();
+    let aac = gst::Structure::builder("audio/mpeg")
+        .field("mpegversion", 4i32)
+        .build();
+    assert_eq!(codec_name(&mp3), "MP3");
+    assert_eq!(codec_name(&aac), "AAC");
+
+    let bit = |position: Position| 1u64 << position as u32;
+    let surround = bit(Position::FrontLeft)
+        | bit(Position::FrontRight)
+        | bit(Position::FrontCenter)
+        | bit(Position::Lfe1)
+        | bit(Position::RearLeft)
+        | bit(Position::RearRight);
+    assert_eq!(channel_layout(surround, 6).as_deref(), Some("5.1"));
+    assert_eq!(
+        channel_layout(
+            surround | bit(Position::SideLeft) | bit(Position::SideRight),
+            8
+        )
+        .as_deref(),
+        Some("7.1")
+    );
+    assert_eq!(channel_layout(0, 6).as_deref(), Some("6 channels"));
+    assert_eq!(sample_rate_label(22_050), "22.05 kHz");
+    assert_eq!(sample_rate_label(44_100), "44.1 kHz");
+    assert_eq!(sample_rate_label(48_000), "48 kHz");
+    assert_eq!(sample_rate_label(96_000), "96 kHz");
 }
 
 #[test]

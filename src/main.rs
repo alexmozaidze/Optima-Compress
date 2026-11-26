@@ -151,10 +151,13 @@ fn connect_import(ui: &AppWindow, importer: &Importer) {
 }
 
 #[cfg(target_os = "linux")]
+type PickerResult = Result<Option<Vec<PathBuf>>, String>;
+
+#[cfg(target_os = "linux")]
 fn poll_picker(
     ui: &AppWindow,
     importer: &Importer,
-    picker_receiver: &std::cell::RefCell<Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>>,
+    picker_receiver: &std::cell::RefCell<Option<std::sync::mpsc::Receiver<PickerResult>>>,
     timer: &slint::Timer,
 ) {
     use std::sync::mpsc::TryRecvError;
@@ -170,7 +173,9 @@ fn poll_picker(
     *picker_receiver.borrow_mut() = None;
     timer.stop();
     match result {
-        Ok(files) => importer.import_files(files),
+        Ok(Ok(Some(files))) => importer.import_files(files),
+        Ok(Ok(None)) => {}
+        Ok(Err(error)) => import::append_feedback_message(ui, error),
         Err(_) => import::append_feedback_message(ui, "File chooser closed unexpectedly.".into()),
     }
 }
@@ -179,10 +184,63 @@ const VIDEO_EXTENSIONS: [&str; 6] = ["mp4", "mkv", "mov", "avi", "webm", "m4v"];
 
 #[cfg(target_os = "linux")]
 type PickerReceiver =
-    std::rc::Rc<std::cell::RefCell<Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>>>;
+    std::rc::Rc<std::cell::RefCell<Option<std::sync::mpsc::Receiver<PickerResult>>>>;
 
 #[cfg(target_os = "linux")]
-fn spawn_picker() -> std::io::Result<std::sync::mpsc::Receiver<Vec<PathBuf>>> {
+fn classify_picker_error(error: ashpd::Error) -> Result<(), String> {
+    match error {
+        ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled) => Ok(()),
+        error => Err(format!("The file chooser failed: {error}")),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn local_picker_paths(files: Vec<Option<PathBuf>>) -> Result<Option<Vec<PathBuf>>, String> {
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let files = files
+        .into_iter()
+        .map(|path| path.ok_or_else(|| String::from("The selected files are not local paths.")))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(files))
+}
+
+#[cfg(target_os = "linux")]
+fn pick_files_via_portal() -> PickerResult {
+    use ashpd::desktop::file_chooser::{FileFilter, OpenFileRequest};
+
+    let video_filter = VIDEO_EXTENSIONS
+        .iter()
+        .fold(FileFilter::new("Videos"), |filter, extension| {
+            filter.glob(&format!("*.{extension}"))
+        });
+    let filters = [video_filter, FileFilter::new("All files").glob("*")];
+    let request = pollster::block_on(
+        OpenFileRequest::default()
+            .multiple(true)
+            .title("Choose videos")
+            .filters(filters)
+            .send(),
+    )
+    .map_err(|error| format!("Cannot open the file chooser: {error}"))?;
+    let response = match request.response() {
+        Ok(response) => response,
+        Err(error) => {
+            classify_picker_error(error)?;
+            return Ok(None);
+        }
+    };
+    let files = response
+        .uris()
+        .iter()
+        .map(|uri| uri.to_file_path().ok())
+        .collect();
+    local_picker_paths(files)
+}
+
+#[cfg(target_os = "linux")]
+fn spawn_picker() -> std::io::Result<std::sync::mpsc::Receiver<PickerResult>> {
     use std::sync::mpsc;
 
     let (sender, receiver) = mpsc::channel();
@@ -190,11 +248,7 @@ fn spawn_picker() -> std::io::Result<std::sync::mpsc::Receiver<Vec<PathBuf>>> {
     std::thread::Builder::new()
         .name("video-picker".into())
         .spawn(move || {
-            let files = rfd::FileDialog::new()
-                .add_filter("Videos", &VIDEO_EXTENSIONS)
-                .pick_files()
-                .unwrap_or_default();
-            let _ = sender.send(files);
+            let _ = sender.send(pick_files_via_portal());
         })?;
     Ok(receiver)
 }
@@ -227,7 +281,7 @@ fn start_picker_polling(
 fn connect_picker_with_opener(
     ui: &AppWindow,
     importer: &Importer,
-    mut open_picker: impl FnMut() -> std::io::Result<std::sync::mpsc::Receiver<Vec<PathBuf>>> + 'static,
+    mut open_picker: impl FnMut() -> std::io::Result<std::sync::mpsc::Receiver<PickerResult>> + 'static,
 ) {
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -274,6 +328,7 @@ fn connect_picker(ui: &AppWindow, importer: &Importer) {
     ui.on_add_videos_requested(move || {
         let files = rfd::FileDialog::new()
             .add_filter("Videos", &VIDEO_EXTENSIONS)
+            .add_filter("All files", &["*"])
             .pick_files()
             .unwrap_or_default();
         picker_importer.import_files(files);
@@ -310,13 +365,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut clipboard: Option<arboard::Clipboard> = None;
     let copy_handle = ui.as_weak();
     ui.on_copy_requested(move |path| {
-        let Err(message) = copy_output_path(&mut clipboard, &path) else {
-            return;
-        };
+        let result = copy_output_path(&mut clipboard, &path);
         let Some(ui) = copy_handle.upgrade() else {
             return;
         };
-        import::append_feedback_message(&ui, message);
+        match result {
+            Ok(()) => ui.set_clipboard_message(SharedString::default()),
+            Err(message) => ui.set_clipboard_message(message.into()),
+        }
     });
 
     let result = ui.run();
@@ -334,6 +390,30 @@ fn main() -> Result<(), Box<dyn Error>> {
 mod tests {
     use super::*;
     use crate::test_support::TestDirectory;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn portal_cancellation_is_not_a_failure() {
+        assert!(
+            classify_picker_error(ashpd::Error::Response(
+                ashpd::desktop::ResponseError::Cancelled
+            ))
+            .is_ok()
+        );
+        assert!(
+            classify_picker_error(ashpd::Error::Response(ashpd::desktop::ResponseError::Other))
+                .is_err()
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mixed_local_and_non_local_picker_results_are_rejected() {
+        assert_eq!(
+            local_picker_paths(vec![Some(PathBuf::from("/videos/clip.mp4")), None]),
+            Err("The selected files are not local paths.".into())
+        );
+    }
 
     #[test]
     fn size_label_rounds_at_the_unit_boundary() {

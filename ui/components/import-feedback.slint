@@ -5,10 +5,15 @@ import { ScrollRail } from "scroll-rail.slint";
 
 export component ImportFeedback inherits Rectangle {
     in-out property <string> message;
+    in-out property <string> clipboard-message;
     in property <bool> busy;
     in property <length> height-limit;
 
-    height: root.busy || root.message != ""
+    property <string> feedback-text: root.busy
+        ? "Checking videos…"
+        : root.message + (root.message != "" && root.clipboard-message != "" ? "\n" : "") + root.clipboard-message;
+
+    height: root.busy || root.feedback-text != ""
         ? Math.min(root.height-limit, Math.max(Theme.compact-control-height, feedback-label.preferred-height) + 20px) : 0px;
     visible: self.height > 0px;
     clip: true;
@@ -29,7 +34,7 @@ export component ImportFeedback inherits Rectangle {
             y: 0px;
             width: Math.max(0px, feedback-scroll.visible-width - feedback-rail.width - 4px);
             height: self.preferred-height;
-            text: root.busy ? "Checking videos…" : root.message;
+            text: root.feedback-text;
             color: root.busy ? Theme.text : Theme.warning;
             font-size: Theme.font-size-small;
             wrap: word-wrap;
@@ -50,6 +55,8 @@ export component ImportFeedback inherits Rectangle {
         height: Theme.compact-control-height;
         visible: !root.busy;
         border-radius: Theme.radius-control;
+        border-width: dismiss-touch.has-focus ? 1px : 0px;
+        border-color: Theme.accent;
         background: dismiss-touch.has-hover ? Theme.card-bg : transparent;
 
         dismiss-label := Text {
@@ -62,8 +69,14 @@ export component ImportFeedback inherits Rectangle {
         dismiss-touch := ButtonFocusArea {
             mouse-cursor: pointer;
             accessible-label: "Dismiss import errors";
-            accessible-action-default => { root.message = ""; }
-            clicked => { root.message = ""; }
+            accessible-action-default => {
+                root.message = "";
+                root.clipboard-message = "";
+            }
+            clicked => {
+                root.message = "";
+                root.clipboard-message = "";
+            }
         }
     }
 }

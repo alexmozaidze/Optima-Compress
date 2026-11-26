@@ -29,14 +29,16 @@ slint = { version = "1.18.1", default-features = false, features = [
 # app never uses; wayland-data-control covers the compositor the app runs under.
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 gstreamer = "0.25"
+gstreamer-audio = "0.25"
 gstreamer-pbutils = "0.25"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # NOTE: winit 0.30 has no Wayland file-drop backend, so this speaks wl_data_device on the window's
 # own connection. It returns None on X11, where winit's own drop events already work.
 limn-dnd = "0.1"
-# The file chooser goes through the XDG desktop portal; ashpd/zbus are hidden behind this feature.
-rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+# Direct portal access preserves the difference between cancellation and backend failure.
+ashpd = "0.11"
+pollster = "0.2"
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 # Windows and macOS use their native file chooser.
@@ -65,3 +67,7 @@ opt-level = 3
 [profile.release]
 codegen-units = 1
 lto = true
+
+[patch.crates-io]
+# Keep the Wayland receive path patched until upstream emits terminal events for failed/empty drops.
+limn-dnd = { path = "vendor/limn-dnd" }

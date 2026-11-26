@@ -99,7 +99,7 @@ export component AudioTrackRow inherits Rectangle {
 
     min-height: root.compact ? Theme.audio-row-height-stacked : Theme.audio-row-height;
     vertical-stretch: 0;
-    background: row-touch.has-hover ? Theme.segment-hover : transparent;
+    background: row-touch.has-hover || row-touch.has-focus ? Theme.segment-hover : transparent;
 
     HorizontalLayout {
         padding-left: 12px;
@@ -151,6 +151,7 @@ export component AudioTrackRow inherits Rectangle {
 
     row-touch := ClickFocusArea {
         enabled: root.interactive;
+        keyboard-focusable: root.interactive;
         mouse-cursor: pointer;
         clicked => { root.toggle(); }
     }

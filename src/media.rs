@@ -3,12 +3,20 @@ use std::path::{Path, PathBuf};
 
 use gst::glib::translate::{ToGlibPtr, from_glib_full};
 use gstreamer as gst;
-use gstreamer_pbutils::{Discoverer, DiscovererInfo, DiscovererResult, ffi};
+use gstreamer_pbutils::prelude::*;
+use gstreamer_pbutils::{Discoverer, DiscovererAudioInfo, DiscovererInfo, DiscovererResult, ffi};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioTrack {
+    pub name: String,
+    pub info: String,
+}
 
 #[derive(Debug)]
 pub struct VideoFile {
     path: PathBuf,
     size_bytes: u64,
+    audio_tracks: Vec<AudioTrack>,
 }
 
 impl VideoFile {
@@ -18,6 +26,10 @@ impl VideoFile {
 
     pub fn size_bytes(&self) -> u64 {
         self.size_bytes
+    }
+
+    pub fn audio_tracks(&self) -> &[AudioTrack] {
+        &self.audio_tracks
     }
 }
 
@@ -105,10 +117,99 @@ fn inspect_file(discoverer: &Discoverer, path: &Path) -> Result<VideoFile, Video
     if streams.iter().all(|stream| stream.is_image()) {
         return Err(VideoError::StillImage);
     }
+    let audio_tracks = info
+        .audio_streams()
+        .iter()
+        .enumerate()
+        .map(|(index, stream)| audio_track(index + 1, stream))
+        .collect();
     Ok(VideoFile {
         path: path.to_path_buf(),
         size_bytes: metadata.len(),
+        audio_tracks,
     })
+}
+
+fn audio_track(number: usize, stream: &DiscovererAudioInfo) -> AudioTrack {
+    let tags = stream.tags();
+    let name = tags
+        .as_ref()
+        .and_then(|tags| tags.get::<gst::tags::Title>())
+        .map(|title| title.get().to_owned())
+        .or_else(|| stream.stream_id().map(|id| id.to_string()))
+        .filter(|name| !name.is_empty() && name != "Audio")
+        .unwrap_or_else(|| format!("Audio {number}"));
+    let codec = tags
+        .as_ref()
+        .and_then(|tags| tags.get::<gst::tags::AudioCodec>())
+        .map(|codec| codec.get().to_owned())
+        .or_else(|| {
+            stream
+                .caps()
+                .and_then(|caps| caps.structure(0).map(codec_name))
+        })
+        .unwrap_or_else(|| "Audio".into());
+    let channels = channel_layout(stream.channel_mask(), stream.channels());
+    let sample_rate = (stream.sample_rate() > 0).then(|| sample_rate_label(stream.sample_rate()));
+    let info = [Some(codec), channels, sample_rate]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+    AudioTrack { name, info }
+}
+
+fn codec_name(structure: &gst::StructureRef) -> String {
+    let caps_name = structure.name().as_str();
+    if caps_name == "audio/mpeg" {
+        return match structure.get::<i32>("mpegversion") {
+            Ok(2 | 4) => "AAC".into(),
+            _ => "MP3".into(),
+        };
+    }
+    match caps_name {
+        "audio/x-raw" => "PCM".into(),
+        "audio/x-opus" => "Opus".into(),
+        "audio/x-vorbis" => "Vorbis".into(),
+        "audio/x-flac" => "FLAC".into(),
+        other => other.strip_prefix("audio/").unwrap_or(other).into(),
+    }
+}
+
+fn channel_layout(mask: u64, channels: u32) -> Option<String> {
+    use gstreamer_audio::AudioChannelPosition as Position;
+
+    let bit = |position: Position| 1u64 << position as u32;
+    let surround = bit(Position::FrontLeft)
+        | bit(Position::FrontRight)
+        | bit(Position::FrontCenter)
+        | bit(Position::Lfe1)
+        | bit(Position::RearLeft)
+        | bit(Position::RearRight);
+    if mask == surround {
+        return Some("5.1".into());
+    }
+    if mask == (surround | bit(Position::SideLeft) | bit(Position::SideRight)) {
+        return Some("7.1".into());
+    }
+    match channels {
+        0 => None,
+        1 => Some("Mono".into()),
+        2 => Some("Stereo".into()),
+        count => Some(format!("{count} channels")),
+    }
+}
+
+fn sample_rate_label(rate: u32) -> String {
+    let kilohertz = rate / 1000;
+    let remainder = rate % 1000;
+    if remainder == 0 {
+        format!("{kilohertz} kHz")
+    } else if remainder.is_multiple_of(100) {
+        format!("{kilohertz}.{} kHz", remainder / 100)
+    } else {
+        format!("{kilohertz}.{:02} kHz", remainder / 10)
+    }
 }
 
 fn discover_uri(discoverer: &Discoverer, uri: &str) -> Result<DiscovererInfo, gst::glib::Error> {

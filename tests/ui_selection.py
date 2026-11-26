@@ -631,6 +631,30 @@ class SelectionTests(AppWindowTests):
                 for bar, label in options:
                     self.assertEqual(self.checked_options(f"SelectionSettings::{bar}"), [label])
 
+    def test_keyboard_activation_keeps_video_row_focus(self):
+        for key in [" ", "\n"]:
+            with self.subTest(key=key):
+                self.click(self.rows[0])
+                self.click(self.rows[1], control=True)
+                self.assertEqual(self.selected(), [True, True, False])
+                self.call("dispatch_key_event", windowHandle=self.window, text=key)
+                self.assertEqual(self.selected(), [False, True, False])
+                self.call("dispatch_key_event", windowHandle=self.window, text="\u001b")
+                self.assertEqual(self.selected(), [False, False, False])
+                self.call("dispatch_key_event", windowHandle=self.window, text=key)
+                self.assertEqual(self.selected(), [False, True, False])
+
+    def test_keyboard_activation_toggles_the_focused_audio_row(self):
+        for key in [" ", "\n"]:
+            with self.subTest(key=key):
+                self.click(self.rows[1])
+                track = self.audio_track("Party chat")
+                self.assertFalse(track.get("accessibleChecked", False))
+                self.click(track["handle"])
+                self.assertTrue(self.audio_track("Party chat").get("accessibleChecked", False))
+                self.call("dispatch_key_event", windowHandle=self.window, text=key)
+                self.assertFalse(self.audio_track("Party chat").get("accessibleChecked", False))
+
     def test_plain_click_and_control_toggle(self):
         self.click(self.rows[0])
         self.assertEqual(self.selected(), [True, False, False])
@@ -1250,6 +1274,8 @@ class ViewerSelectionStateTests(ViewerTests):
     test_invalid_numeric_drafts_do_not_replace_clip_options = SelectionTests.test_invalid_numeric_drafts_do_not_replace_clip_options
     test_deselected_empty_custom_field_does_not_announce_a_validation_error = SelectionTests.test_deselected_empty_custom_field_does_not_announce_a_validation_error
     test_plain_click_and_control_toggle = SelectionTests.test_plain_click_and_control_toggle
+    test_keyboard_activation_keeps_video_row_focus = SelectionTests.test_keyboard_activation_keeps_video_row_focus
+    test_keyboard_activation_toggles_the_focused_audio_row = SelectionTests.test_keyboard_activation_toggles_the_focused_audio_row
     test_shift_range_preserves_anchor = SelectionTests.test_shift_range_preserves_anchor
     test_control_shift_adds_a_range = SelectionTests.test_control_shift_adds_a_range
     test_reverse_box_and_control_box_toggle = SelectionTests.test_reverse_box_and_control_box_toggle
@@ -1613,7 +1639,7 @@ class ImportFeedbackTests(ViewerTests):
         feedback = self.find("AppWindow::import-feedback")
         labels = self.labels(feedback)
         self.assertIn(
-            "not-a-video.mp4: Not a video.\naudio.wav: No video stream.\nstill.png: Still images are not videos.",
+            "not-a-video.mp4: Not a video.\naudio.wav: No video stream.\nstill.png: Still images are not videos.\nCannot copy the output path: denied",
             labels,
         )
         videos = self.find("AppWindow::video-list")

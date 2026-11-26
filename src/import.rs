@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::media::{ImportBatch, VideoFile};
-use crate::{AppWindow, ClipData, ClipState, EncodingOptions, size_label};
+use crate::{AppWindow, AudioTrack, ClipData, ClipState, EncodingOptions, size_label};
 
 #[derive(Clone)]
 pub struct Importer {
@@ -86,7 +86,6 @@ fn complete_import(ui: &AppWindow, result: Result<ImportBatch, String>) {
     }
 }
 
-// NOTE: the window property is named import-message even though clipboard feedback also uses it.
 pub(crate) fn append_feedback_message(ui: &AppWindow, message: String) {
     if message.is_empty() {
         return;
@@ -126,6 +125,15 @@ fn clip_from_video(video: &VideoFile, options: &EncodingOptions) -> ClipData {
         .file_name()
         .unwrap_or(path.as_os_str())
         .to_string_lossy();
+    let audio_tracks: Vec<AudioTrack> = video
+        .audio_tracks()
+        .iter()
+        .map(|track| AudioTrack {
+            name: track.name.clone().into(),
+            info: track.info.clone().into(),
+            enabled: true,
+        })
+        .collect();
     ClipData {
         file_name: file_name.into_owned().into(),
         source_path: path.to_string_lossy().into_owned().into(),
@@ -134,7 +142,7 @@ fn clip_from_video(video: &VideoFile, options: &EncodingOptions) -> ClipData {
         state: ClipState::Waiting,
         progress: 0.0,
         selected: false,
-        audio_tracks: ModelRc::default(),
+        audio_tracks: ModelRc::new(VecModel::from(audio_tracks)),
         options: options.clone(),
     }
 }

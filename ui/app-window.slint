@@ -19,6 +19,7 @@ export component AppWindow inherits Window {
     in-out property <bool> file-drag-active: false;
     in-out property <bool> importing: false;
     in-out property <string> import-message;
+    in-out property <string> clipboard-message;
 
     title: "QuickClip Compress";
     background: Theme.window-bg;
@@ -95,6 +96,8 @@ export component AppWindow inherits Window {
                     width: add-label.preferred-width + 12px;
                     height: Math.max(Theme.compact-control-height, add-label.preferred-height + 8px);
                     background: add-touch.has-hover ? Theme.card-bg : transparent;
+                    border-width: add-touch.has-focus ? 1px : 0px;
+                    border-color: Theme.accent;
                     border-radius: Theme.radius-control;
 
                     add-label := Text {
@@ -117,6 +120,8 @@ export component AppWindow inherits Window {
                     width: clear-label.preferred-width + 12px;
                     height: Math.max(Theme.compact-control-height, clear-label.preferred-height + 8px);
                     background: clear-touch.has-hover ? Theme.card-bg : transparent;
+                    border-width: clear-touch.has-focus ? 1px : 0px;
+                    border-color: Theme.accent;
                     border-radius: Theme.radius-control;
 
                     clear-label := Text {
@@ -139,6 +144,8 @@ export component AppWindow inherits Window {
                     height: Math.max(Theme.compact-control-height, compress-label.preferred-height + 8px);
                     border-radius: Theme.radius-control;
                     background: compress-touch.has-hover ? Theme.accent-hover : Theme.accent;
+                    border-width: compress-touch.has-focus ? 2px : 0px;
+                    border-color: Theme.text-on-accent;
                     opacity: root.selected-count > 0 ? 1 : 0.45;
 
                     compress-label := Text {
@@ -168,6 +175,7 @@ export component AppWindow inherits Window {
             width: root.width;
             height-limit: Math.max(0px, Math.min(root.height * 0.2, (settings-panel.y - self.y) / 2));
             message <=> root.import-message;
+            clipboard-message <=> root.clipboard-message;
             busy: root.importing;
         }
 

@@ -6,14 +6,28 @@ export component Divider inherits Rectangle {
 }
 
 export component ClickFocusArea inherits TouchArea {
+    in property <bool> keyboard-focusable: false;
+    out property <bool> has-focus: focus-target.has-focus;
+
     focus-target := FocusScope {
         // NOTE: focusing a partly clipped control's full bounds would scroll it into view.
         x: root.mouse-x;
         y: root.mouse-y;
         width: 0px;
         height: 0px;
+        enabled: root.enabled;
         focus-on-click: false;
-        focus-on-tab-navigation: false;
+        focus-on-tab-navigation: root.keyboard-focusable;
+
+        key-pressed(event) => {
+            if root.keyboard-focusable && root.enabled
+                && (event.text == Key.Return || event.text == Key.Space)
+            {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
     }
 
     pointer-event(event) => {
@@ -26,6 +40,7 @@ export component ClickFocusArea inherits TouchArea {
 export component ButtonFocusArea inherits ClickFocusArea {
     // NOTE: Slint 1.18.1's viewer can omit button roles declared only at nested use sites.
     accessible-role: button;
+    keyboard-focusable: root.enabled;
 }
 
 export component Tick inherits Path {

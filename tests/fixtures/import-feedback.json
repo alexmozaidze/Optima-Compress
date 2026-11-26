@@ -1,4 +1,5 @@
 {
     "clips": [],
-    "import-message": "not-a-video.mp4: Not a video.\naudio.wav: No video stream.\nstill.png: Still images are not videos."
+    "import-message": "not-a-video.mp4: Not a video.\naudio.wav: No video stream.\nstill.png: Still images are not videos.",
+    "clipboard-message": "Cannot copy the output path: denied"
 }

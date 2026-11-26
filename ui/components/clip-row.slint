@@ -172,6 +172,8 @@ component RowActionButton inherits Rectangle {
     width: 32px;
     height: 32px;
     border-radius: self.width / 2;
+    border-width: action-touch.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
     background: root.tint.with-alpha(action-touch.has-hover ? 0.28 : 0.14);
 
     Image {
@@ -210,6 +212,9 @@ export component ClipRow inherits Rectangle {
     callback cancel-requested;
     callback copy-requested;
     callback delete-requested;
+    callback activated(KeyboardModifiers);
+
+    forward-focus: row-focus;
 
     accessible-role: list-item;
     accessible-label: root.file-name;
@@ -376,6 +381,24 @@ export component ClipRow inherits Rectangle {
         }
     }
 
+    public function focus-row() {
+        row-focus.focus();
+    }
+
+    row-focus := FocusScope {
+        width: 0px;
+        height: 0px;
+        focus-on-tab-navigation: true;
+
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.activated(event.modifiers);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
     selection-highlight := Rectangle {
         width: root.width;
         height: root.height;
@@ -386,5 +409,14 @@ export component ClipRow inherits Rectangle {
         opacity: root.selected ? 1 : 0;
 
         animate opacity { duration: 160ms; easing: ease-out; }
+    }
+
+    focus-outline := Rectangle {
+        width: root.width;
+        height: root.height;
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: Theme.accent;
+        opacity: row-focus.has-focus && !root.selected ? 1 : 0;
     }
 }

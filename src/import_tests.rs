@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_support::{TestDirectory, write_video};
+use crate::test_support::{TestDirectory, write_video, write_video_with_audio};
 use slint::{Model, ModelRc, VecModel};
 use std::rc::Rc;
 
@@ -76,7 +76,7 @@ fn picker_callback_imports_successful_results_and_allows_retry(
 
     ui.invoke_add_videos_requested();
     first_sender
-        .send(vec![first_video.clone()])
+        .send(Ok(Some(vec![first_video.clone()])))
         .expect("deliver first picker result");
     wait_for_clip_count(ui, initial_clip_count + 1);
     assert!(!ui.get_importing());
@@ -90,7 +90,7 @@ fn picker_callback_imports_successful_results_and_allows_retry(
 
     ui.invoke_add_videos_requested();
     second_sender
-        .send(vec![second_video.clone()])
+        .send(Ok(Some(vec![second_video.clone()])))
         .expect("deliver second picker result");
     wait_for_clip_count(ui, initial_clip_count + 2);
     assert!(!ui.get_importing());
@@ -143,7 +143,7 @@ fn picker_results_recover_from_disconnection_and_import_selected_files(
         std::time::Duration::from_millis(100),
         || {},
     );
-    sender.send(Vec::new()).expect("deliver cancelled chooser");
+    sender.send(Ok(None)).expect("deliver cancelled chooser");
     poll_picker(ui, importer, &pending, &timer);
     assert!(pending.borrow().is_none());
     assert!(!timer.running());
@@ -151,6 +151,24 @@ fn picker_results_recover_from_disconnection_and_import_selected_files(
     assert_eq!(
         ui.get_import_message(),
         "Previous rejection.\nFile chooser closed unexpectedly."
+    );
+
+    let (sender, receiver) = mpsc::channel();
+    *pending.borrow_mut() = Some(receiver);
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(100),
+        || {},
+    );
+    sender
+        .send(Err("Portal unavailable.".into()))
+        .expect("deliver chooser failure");
+    poll_picker(ui, importer, &pending, &timer);
+    assert!(pending.borrow().is_none());
+    assert!(!timer.running());
+    assert_eq!(
+        ui.get_import_message(),
+        "Previous rejection.\nFile chooser closed unexpectedly.\nPortal unavailable."
     );
 
     let initial_clip_count = ui.get_clips().row_count();
@@ -162,7 +180,7 @@ fn picker_results_recover_from_disconnection_and_import_selected_files(
         || {},
     );
     sender
-        .send(vec![video.to_path_buf()])
+        .send(Ok(Some(vec![video.to_path_buf()])))
         .expect("deliver picked video");
     poll_picker(ui, importer, &pending, &timer);
     assert!(pending.borrow().is_none());
@@ -189,11 +207,14 @@ fn imports_validate_off_thread_preserve_edits_and_report_rejections() {
     let directory = TestDirectory::new("import");
     let video = directory.file("game.mkv");
     let text = directory.file("not-a-video.mp4");
-    write_video(&video);
+    write_video_with_audio(&video);
     std::fs::write(&text, b"This is not a video.").expect("write non-video fixture");
     let ui = AppWindow::new().expect("create test window");
     let importer = Importer::new(&ui).expect("create test importer");
     connect_import(&ui, &importer);
+    ui.set_file_drag_active(true);
+    apply_drop_action(&ui, DropAction::Drop(Vec::new()), &importer);
+    assert!(!ui.get_file_drag_active());
     handle_drop_event(
         &ui,
         &winit::event::WindowEvent::HoveredFile(video.clone()),
@@ -253,7 +274,11 @@ fn imports_validate_off_thread_preserve_edits_and_report_rejections() {
     assert_eq!(clip.output_path, "");
     assert_eq!(clip.state, ClipState::Waiting);
     assert_eq!(clip.progress, 0.0);
-    assert_eq!(clip.audio_tracks.row_count(), 0);
+    assert_eq!(clip.audio_tracks.row_count(), 1);
+    let audio = clip.audio_tracks.row_data(0).unwrap();
+    assert_eq!(audio.name, "Audio 1");
+    assert!(audio.info.contains("Vorbis"), "{audio:?}");
+    assert!(audio.enabled);
     assert_eq!(clip.options, ui.get_default_options());
     assert!(ui.get_import_message().contains("not-a-video.mp4"));
 
