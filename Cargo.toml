@@ -7,7 +7,8 @@ edition = "2024"
 
 [dependencies]
 # Backend and renderer are pinned rather than inherited from slint's defaults, so Qt can never
-# enter the build. Mirrors slint's default set with backend-winit in place of backend-default.
+# enter the build. Mirrors the subset of slint's defaults the app uses, with backend-winit in
+# place of backend-default.
 # NOTE: winit-only, with three renderers picked in Slint's documented order: Skia, then FemtoVG,
 # then software. Skia comes first because slint-viewer renders this UI with Skia and FemtoVG's text
 # rasteriser makes the same markup look softer. Do not add another backend: Slint tries Qt before
@@ -23,7 +24,6 @@ slint = { version = "1.18.1", default-features = false, features = [
     "renderer-software",
     "accessibility",
     "compat-1-2",
-    "system-tray",
 ] }
 # Text-only clipboard for the per-row Copy action. The default features pull image support the
 # app never uses; wayland-data-control covers the compositor the app runs under.
