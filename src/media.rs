@@ -1,8 +1,9 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use gst::glib::translate::{ToGlibPtr, from_glib_full};
 use gstreamer as gst;
-use gstreamer_pbutils::{Discoverer, DiscovererInfo, DiscovererResult};
+use gstreamer_pbutils::{Discoverer, DiscovererInfo, DiscovererResult, ffi};
 
 #[derive(Debug)]
 pub struct VideoFile {
@@ -60,9 +61,11 @@ pub fn inspect_files(paths: Vec<PathBuf>) -> Result<ImportBatch, String> {
         return Ok(ImportBatch::default());
     }
     gst::init().map_err(|error| format!("Cannot initialize GStreamer: {error}"))?;
+    let discoverer = Discoverer::new(gst::ClockTime::from_seconds(10))
+        .map_err(|error| format!("Cannot create the media discoverer: {error}"))?;
     let mut batch = ImportBatch::default();
     for path in paths {
-        match inspect_file(&path) {
+        match inspect_file(&discoverer, &path) {
             Ok(video) => batch.videos.push(video),
             Err(error) => batch.rejected.push(RejectedFile { path, error }),
         }
@@ -70,22 +73,25 @@ pub fn inspect_files(paths: Vec<PathBuf>) -> Result<ImportBatch, String> {
     Ok(batch)
 }
 
-fn inspect_file(path: &Path) -> Result<VideoFile, VideoError> {
+fn inspect_file(discoverer: &Discoverer, path: &Path) -> Result<VideoFile, VideoError> {
     if path.to_str().is_none() {
-        return Err(VideoError::Unreadable("File path is not valid UTF-8.".into()));
+        return Err(VideoError::Unreadable(
+            "File path is not valid UTF-8.".into(),
+        ));
     }
     let metadata =
         std::fs::metadata(path).map_err(|error| VideoError::Unreadable(error.to_string()))?;
     if !metadata.is_file() {
         return Err(VideoError::Unreadable("Not a regular file.".into()));
     }
+    // NOTE: opening first reports an unreadable file directly instead of a later discovery error.
     std::fs::File::open(path).map_err(|error| VideoError::Unreadable(error.to_string()))?;
     let absolute_path = path
         .canonicalize()
         .map_err(|error| VideoError::Unreadable(error.to_string()))?;
     let uri = gst::glib::filename_to_uri(absolute_path, None)
         .map_err(|error| VideoError::Unreadable(error.to_string()))?;
-    let info = discover_uri(&uri)?;
+    let info = discover_uri(discoverer, &uri).map_err(discovery_error)?;
     match info.result() {
         DiscovererResult::Ok => {}
         DiscovererResult::Timeout => return Err(VideoError::TimedOut),
@@ -105,37 +111,34 @@ fn inspect_file(path: &Path) -> Result<VideoFile, VideoError> {
     })
 }
 
-fn discover_uri(uri: &str) -> Result<DiscovererInfo, VideoError> {
-    let context = gst::glib::MainContext::new();
-    context
-        .with_thread_default(|| {
-            let discoverer =
-                Discoverer::new(gst::ClockTime::from_seconds(10)).map_err(discovery_error)?;
-            let event_loop = gst::glib::MainLoop::new(Some(&context), false);
-            let completion_loop = event_loop.clone();
-            let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-            discoverer.connect_discovered(move |_, info, error| {
-                let result = error.map_or_else(
-                    || Ok(info.clone()),
-                    |error| Err(discovery_error(error.clone())),
-                );
-                if sender.send(result).is_err() {
-                    eprintln!("Video discovery result receiver was dropped");
-                }
-                completion_loop.quit();
-            });
-            discoverer.start();
-            if let Err(error) = discoverer.discover_uri_async(uri) {
-                discoverer.stop();
-                return Err(VideoError::Discovery(error.to_string()));
-            }
-            event_loop.run();
-            discoverer.stop();
-            receiver
-                .recv()
-                .map_err(|error| VideoError::Discovery(error.to_string()))?
-        })
-        .map_err(|error| VideoError::Discovery(error.to_string()))?
+fn discover_uri(discoverer: &Discoverer, uri: &str) -> Result<DiscovererInfo, gst::glib::Error> {
+    let mut error = std::ptr::null_mut();
+    // NOTE: the safe binding returns only the error, so an info returned alongside it would leak.
+    let info = unsafe {
+        ffi::gst_discoverer_discover_uri(
+            discoverer.to_glib_none().0,
+            uri.to_glib_none().0,
+            &mut error,
+        )
+    };
+    if !error.is_null() {
+        let error = unsafe { from_glib_full(error) };
+        release_info(info);
+        return Err(error);
+    }
+    if info.is_null() {
+        return Err(gst::glib::Error::new(
+            gst::CoreError::Failed,
+            "Media discovery returned no info.",
+        ));
+    }
+    Ok(unsafe { from_glib_full(info) })
+}
+
+fn release_info(info: *mut ffi::GstDiscovererInfo) {
+    if !info.is_null() {
+        drop(unsafe { from_glib_full::<_, DiscovererInfo>(info) });
+    }
 }
 
 fn discovery_error(error: gst::glib::Error) -> VideoError {

@@ -1249,6 +1249,13 @@ class ViewerSelectionStateTests(ViewerTests):
     test_mixed_segment_options_announce_mixed_values = SelectionTests.test_mixed_segment_options_announce_mixed_values
     test_invalid_numeric_drafts_do_not_replace_clip_options = SelectionTests.test_invalid_numeric_drafts_do_not_replace_clip_options
     test_deselected_empty_custom_field_does_not_announce_a_validation_error = SelectionTests.test_deselected_empty_custom_field_does_not_announce_a_validation_error
+    test_plain_click_and_control_toggle = SelectionTests.test_plain_click_and_control_toggle
+    test_shift_range_preserves_anchor = SelectionTests.test_shift_range_preserves_anchor
+    test_control_shift_adds_a_range = SelectionTests.test_control_shift_adds_a_range
+    test_reverse_box_and_control_box_toggle = SelectionTests.test_reverse_box_and_control_box_toggle
+    test_shift_box_adds_without_clearing = SelectionTests.test_shift_box_adds_without_clearing
+    test_settings_follow_selection_before_box_drag_finishes = SelectionTests.test_settings_follow_selection_before_box_drag_finishes
+    sample_selection = SelectionTests.sample_selection
 
 
 class FooterTests(ViewerTests):

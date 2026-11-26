@@ -9,7 +9,7 @@ export component ImportFeedback inherits Rectangle {
     in property <length> height-limit;
 
     height: root.busy || root.message != ""
-        ? Math.min(root.height-limit, Math.max(28px, feedback-label.preferred-height) + 20px) : 0px;
+        ? Math.min(root.height-limit, Math.max(Theme.compact-control-height, feedback-label.preferred-height) + 20px) : 0px;
     visible: self.height > 0px;
     clip: true;
     background: root.busy ? Theme.accent.with-alpha(0.08) : Theme.warning.with-alpha(0.08);
@@ -47,7 +47,7 @@ export component ImportFeedback inherits Rectangle {
         x: root.width - Theme.video-list-inset - self.width;
         y: 10px;
         width: dismiss-label.preferred-width + 12px;
-        height: 28px;
+        height: Theme.compact-control-height;
         visible: !root.busy;
         border-radius: Theme.radius-control;
         background: dismiss-touch.has-hover ? Theme.card-bg : transparent;

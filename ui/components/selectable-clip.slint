@@ -23,14 +23,27 @@ export component SelectableClip inherits ClipRow {
         let right = Math.max(root.request.origin.x, root.request.position.x);
         let top = Math.min(root.request.origin.y, root.request.position.y);
         let bottom = Math.max(root.request.origin.y, root.request.position.y);
-        return root.x + root.list-offset.x < right && root.x + root.list-offset.x + root.width > left
-            && root.y + root.list-offset.y < bottom && root.y + root.list-offset.y + root.height > top;
+        return root.x + root.list-offset.x < right
+            && root.x + root.list-offset.x + root.width > left
+            && root.y + root.list-offset.y < bottom
+            && root.y + root.list-offset.y + root.height > top;
+    }
+
+    pure function is-edit-operation() -> bool {
+        return root.request.operation == SelectionOperation.edit
+            || root.request.operation == SelectionOperation.edit-audio;
+    }
+
+    pure function is-selection-gesture() -> bool {
+        return root.request.operation == SelectionOperation.click
+            || root.request.operation == SelectionOperation.box
+            || root.request.operation == SelectionOperation.cancel;
     }
 
     pure function next-selection() -> bool {
         if root.request.operation == SelectionOperation.clear { return false; }
         if root.request.operation == SelectionOperation.cancel { return root.previous-selection; }
-        if root.request.operation == SelectionOperation.edit || root.request.operation == SelectionOperation.edit-audio { return root.selected; }
+        if root.is-edit-operation() { return root.selected; }
         if root.request.operation == SelectionOperation.refresh { return root.selected; }
         if root.request.operation == SelectionOperation.box {
             let hit = root.intersects-box();
@@ -53,28 +66,50 @@ export component SelectableClip inherits ClipRow {
 
     pure function edited-options() -> EncodingOptions {
         return {
-            codec: root.request.field == EncodingField.codec ? root.request.options.codec : root.options.codec,
-            frame-rate: root.request.field == EncodingField.frame-rate ? root.request.options.frame-rate : root.options.frame-rate,
-            custom-frame-rate: root.request.field == EncodingField.custom-frame-rate ? root.request.options.custom-frame-rate : root.options.custom-frame-rate,
-            size: root.request.field == EncodingField.size ? root.request.options.size : root.options.size,
-            custom-size: root.request.field == EncodingField.custom-size ? root.request.options.custom-size : root.options.custom-size,
-            resolution: root.request.field == EncodingField.resolution ? root.request.options.resolution : root.options.resolution,
-            custom-width: root.request.field == EncodingField.custom-width ? root.request.options.custom-width : root.options.custom-width,
-            custom-height: root.request.field == EncodingField.custom-height ? root.request.options.custom-height : root.options.custom-height,
+            codec: root.request.field == EncodingField.codec
+                ? root.request.options.codec
+                : root.options.codec,
+            frame-rate: root.request.field == EncodingField.frame-rate
+                ? root.request.options.frame-rate
+                : root.options.frame-rate,
+            custom-frame-rate: root.request.field == EncodingField.custom-frame-rate
+                ? root.request.options.custom-frame-rate
+                : root.options.custom-frame-rate,
+            size: root.request.field == EncodingField.size
+                ? root.request.options.size
+                : root.options.size,
+            custom-size: root.request.field == EncodingField.custom-size
+                ? root.request.options.custom-size
+                : root.options.custom-size,
+            resolution: root.request.field == EncodingField.resolution
+                ? root.request.options.resolution
+                : root.options.resolution,
+            custom-width: root.request.field == EncodingField.custom-width
+                ? root.request.options.custom-width
+                : root.options.custom-width,
+            custom-height: root.request.field == EncodingField.custom-height
+                ? root.request.options.custom-height
+                : root.options.custom-height,
         };
     }
 
     changed request-revision => {
-        if (!root.has-saved-gesture || root.saved-gesture != root.request.gesture) && (root.request.operation == SelectionOperation.click || root.request.operation == SelectionOperation.box || root.request.operation == SelectionOperation.cancel) {
+        let new-gesture = !root.has-saved-gesture || root.saved-gesture != root.request.gesture;
+        if new-gesture && root.is-selection-gesture() {
             root.previous-selection = root.selected;
             root.saved-gesture = root.request.gesture;
             root.has-saved-gesture = true;
         }
         let selected = root.next-selection();
-        if selected && root.request.operation == SelectionOperation.edit-audio && root.request.audio-track-index >= 0 && root.request.audio-track-index < root.audio-tracks.length {
+        let editing-audio = selected && root.request.operation == SelectionOperation.edit-audio;
+        if editing-audio && root.request.audio-track-index >= 0
+            && root.request.audio-track-index < root.audio-tracks.length
+        {
             root.audio-updated(root.request.audio-track-index, root.request.audio-track-enabled);
         }
-        let options = root.request.operation == SelectionOperation.edit && selected ? root.edited-options() : root.options;
+        let options = root.request.operation == SelectionOperation.edit && selected
+            ? root.edited-options()
+            : root.options;
         root.row-updated(root.index, selected, options);
     }
 
@@ -83,13 +118,21 @@ export component SelectableClip inherits ClipRow {
 
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
-                root.pointer-pressed(root.index, { x: root.x + root.list-offset.x + self.mouse-x, y: root.y + root.list-offset.y + self.mouse-y }, event.modifiers);
+                let position = {
+                    x: root.x + root.list-offset.x + self.mouse-x,
+                    y: root.y + root.list-offset.y + self.mouse-y,
+                };
+                root.pointer-pressed(root.index, position, event.modifiers);
             }
             if event.kind == PointerEventKind.up && event.button == PointerEventButton.left { root.pointer-released(); }
             if event.kind == PointerEventKind.cancel { root.pointer-cancelled(); }
         }
         moved => {
-            root.pointer-moved({ x: root.x + root.list-offset.x + self.mouse-x, y: root.y + root.list-offset.y + self.mouse-y });
+            let position = {
+                x: root.x + root.list-offset.x + self.mouse-x,
+                y: root.y + root.list-offset.y + self.mouse-y,
+            };
+            root.pointer-moved(position);
         }
     }
 }

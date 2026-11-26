@@ -93,7 +93,7 @@ export component AppWindow inherits Window {
 
                 Rectangle {
                     width: add-label.preferred-width + 12px;
-                    height: Math.max(28px, add-label.preferred-height + 8px);
+                    height: Math.max(Theme.compact-control-height, add-label.preferred-height + 8px);
                     background: add-touch.has-hover ? Theme.card-bg : transparent;
                     border-radius: Theme.radius-control;
 
@@ -115,7 +115,7 @@ export component AppWindow inherits Window {
 
                 if root.selected-count > 0 : Rectangle {
                     width: clear-label.preferred-width + 12px;
-                    height: Math.max(28px, clear-label.preferred-height + 8px);
+                    height: Math.max(Theme.compact-control-height, clear-label.preferred-height + 8px);
                     background: clear-touch.has-hover ? Theme.card-bg : transparent;
                     border-radius: Theme.radius-control;
 
@@ -136,7 +136,7 @@ export component AppWindow inherits Window {
                 }
                 compress-button := Rectangle {
                     width: compress-label.preferred-width + 28px;
-                    height: Math.max(28px, compress-label.preferred-height + 8px);
+                    height: Math.max(Theme.compact-control-height, compress-label.preferred-height + 8px);
                     border-radius: Theme.radius-control;
                     background: compress-touch.has-hover ? Theme.accent-hover : Theme.accent;
                     opacity: root.selected-count > 0 ? 1 : 0.45;

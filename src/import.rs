@@ -11,22 +11,24 @@ use crate::{AppWindow, ClipData, ClipState, EncodingOptions, size_label};
 #[derive(Clone)]
 pub struct Importer {
     sender: Sender<Vec<PathBuf>>,
-    pending: Arc<AtomicUsize>,
+    // NOTE: the worker builds the delivery closure, so the counter must cross threads
+    // even though only the UI thread mutates it.
+    pending_batches: Arc<AtomicUsize>,
     ui: slint::Weak<AppWindow>,
 }
 
 impl Importer {
     pub fn new(ui: &AppWindow) -> std::io::Result<Self> {
         let (sender, receiver) = mpsc::channel();
-        let pending = Arc::new(AtomicUsize::new(0));
-        let worker_pending = pending.clone();
+        let pending_batches = Arc::new(AtomicUsize::new(0));
+        let worker_pending = pending_batches.clone();
         let handle = ui.as_weak();
         std::thread::Builder::new()
             .name("video-discovery".into())
             .spawn(move || run_imports(receiver, handle, worker_pending))?;
         Ok(Self {
             sender,
-            pending,
+            pending_batches,
             ui: ui.as_weak(),
         })
     }
@@ -36,14 +38,14 @@ impl Importer {
             return;
         }
         let Some(ui) = self.ui.upgrade() else { return };
-        if self.pending.fetch_add(1, Ordering::Relaxed) == 0 {
+        if self.pending_batches.fetch_add(1, Ordering::Relaxed) == 0 {
             ui.set_import_message(SharedString::default());
         }
         ui.set_importing(true);
         if let Err(error) = self.sender.send(files) {
-            let remaining = self.pending.fetch_sub(1, Ordering::Relaxed) - 1;
+            let remaining = self.pending_batches.fetch_sub(1, Ordering::Relaxed) - 1;
             ui.set_importing(remaining > 0);
-            add_message(&ui, format!("Cannot queue video discovery: {error}"));
+            append_feedback_message(&ui, format!("Cannot queue video discovery: {error}"));
         }
     }
 }
@@ -51,11 +53,11 @@ impl Importer {
 fn run_imports(
     receiver: Receiver<Vec<PathBuf>>,
     handle: slint::Weak<AppWindow>,
-    pending: Arc<AtomicUsize>,
+    pending_batches: Arc<AtomicUsize>,
 ) {
     for files in receiver {
         let result = crate::media::inspect_files(files);
-        let completed_pending = pending.clone();
+        let completed_pending = pending_batches.clone();
         let delivered = handle.upgrade_in_event_loop(move |ui| {
             complete_import(&ui, result);
             let remaining = completed_pending.fetch_sub(1, Ordering::Relaxed) - 1;
@@ -78,13 +80,14 @@ fn complete_import(ui: &AppWindow, result: Result<ImportBatch, String>) {
                 .map(|rejection| format!("{}: {}", rejection.path.display(), rejection.error))
                 .collect::<Vec<_>>()
                 .join("\n");
-            add_message(ui, message);
+            append_feedback_message(ui, message);
         }
-        Err(error) => add_message(ui, error),
+        Err(error) => append_feedback_message(ui, error),
     }
 }
 
-pub(crate) fn add_message(ui: &AppWindow, message: String) {
+// NOTE: the window property is named import-message even though clipboard feedback also uses it.
+pub(crate) fn append_feedback_message(ui: &AppWindow, message: String) {
     if message.is_empty() {
         return;
     }
@@ -101,10 +104,20 @@ fn append_clips(ui: &AppWindow, files: &[VideoFile]) {
     if files.is_empty() {
         return;
     }
-    let mut clips: Vec<ClipData> = ui.get_clips().iter().collect();
     let options = ui.get_default_options();
-    clips.extend(files.iter().map(|file| clip_from_video(file, &options)));
-    ui.set_clips(ModelRc::new(VecModel::from(clips)));
+    let new_clips: Vec<ClipData> = files
+        .iter()
+        .map(|file| clip_from_video(file, &options))
+        .collect();
+    let clips = ui.get_clips();
+    if let Some(model) = clips.as_any().downcast_ref::<VecModel<ClipData>>() {
+        model.extend(new_clips);
+        return;
+    }
+    // NOTE: an unset array property is ModelRc(None), so the first import has no VecModel to extend.
+    let mut all_clips: Vec<ClipData> = clips.iter().collect();
+    all_clips.extend(new_clips);
+    ui.set_clips(ModelRc::new(VecModel::from(all_clips)));
 }
 
 fn clip_from_video(video: &VideoFile, options: &EncodingOptions) -> ClipData {

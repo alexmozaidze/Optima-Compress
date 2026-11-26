@@ -1,4 +1,4 @@
-// Prevent console window in addition to Slint window in Windows release builds when, e.g., starting the app via file manager. Ignored on other platforms.
+// NOTE: no console window for Windows release builds started from a file manager. Ignored elsewhere.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::error::Error;
@@ -11,8 +11,8 @@ use import::Importer;
 
 slint::include_modules!();
 
-mod media;
 mod import;
+mod media;
 
 #[cfg(test)]
 mod test_support;
@@ -24,27 +24,32 @@ mod import_tests;
 mod demo_clips;
 
 fn size_label(bytes: u64) -> SharedString {
-    const KILOBYTE: f64 = 1024.0;
-    const MEGABYTE: f64 = KILOBYTE * 1024.0;
-    let bytes = bytes as f64;
-    if bytes >= MEGABYTE {
-        format!("{:.0} MB", bytes / MEGABYTE).into()
+    const KILOBYTE: u64 = 1024;
+    const MEGABYTE: u64 = KILOBYTE * 1024;
+    // NOTE: compare rounded values so 1048575 bytes reads as 1 MB, not 1024 KB.
+    if bytes >= MEGABYTE - KILOBYTE / 2 {
+        format!("{:.0} MB", bytes as f64 / MEGABYTE as f64).into()
     } else if bytes >= KILOBYTE {
-        format!("{:.0} KB", bytes / KILOBYTE).into()
+        format!("{:.0} KB", bytes as f64 / KILOBYTE as f64).into()
     } else {
-        format!("{bytes:.0} B").into()
+        format!("{bytes} B").into()
     }
 }
 
 fn imported_paths(transfer: &DataTransfer) -> Vec<PathBuf> {
-    transfer.file_paths().into_iter().flatten().map(Path::to_path_buf).collect()
+    transfer
+        .file_paths()
+        .into_iter()
+        .flatten()
+        .map(Path::to_path_buf)
+        .collect()
 }
 
 #[derive(Debug)]
 enum DropAction {
     Hover,
     Cancel,
-    Drop(PathBuf),
+    Drop(Vec<PathBuf>),
 }
 
 #[cfg(target_os = "linux")]
@@ -65,51 +70,64 @@ fn attach_wayland_drop(window: &slint::Window, ui: &AppWindow, importer: &Import
             let _ = slint::invoke_from_event_loop(poll_wayland_drop);
         })
     });
-    let Some(Some(file_dnd)) = attached else { return; };
+    let Some(Some(file_dnd)) = attached else {
+        return;
+    };
     WAYLAND_DROP.with_borrow_mut(|state| *state = Some((file_dnd, ui.as_weak(), importer.clone())));
 }
 
 #[cfg(target_os = "linux")]
 fn poll_wayland_drop() {
     let events = WAYLAND_DROP.with_borrow(|state| {
-        state.as_ref().map(|(file_dnd, _, _)| file_dnd.poll()).unwrap_or_default()
+        state
+            .as_ref()
+            .map(|(file_dnd, _, _)| file_dnd.poll())
+            .unwrap_or_default()
     });
     let Some((ui, importer)) = WAYLAND_DROP.with_borrow(|state| {
-        state.as_ref().and_then(|(_, ui, importer)| ui.upgrade().map(|ui| (ui, importer.clone())))
-    })
-    else {
+        state
+            .as_ref()
+            .and_then(|(_, ui, importer)| ui.upgrade().map(|ui| (ui, importer.clone())))
+    }) else {
         return;
     };
     for event in events {
-        match event {
-            limn_dnd::DndEvent::Hovered { .. } => ui.set_file_drag_active(true),
-            limn_dnd::DndEvent::Left | limn_dnd::DndEvent::DragEnded => ui.set_file_drag_active(false),
-            limn_dnd::DndEvent::Dropped { paths, .. } => {
-                ui.set_file_drag_active(false);
-                importer.import_files(paths);
-            }
-        }
+        apply_drop_action(&ui, wayland_drop_action(event), &importer);
     }
 }
 
-fn drop_action(event: &winit::event::WindowEvent) -> Option<DropAction> {
+#[cfg(target_os = "linux")]
+fn wayland_drop_action(event: limn_dnd::DndEvent) -> DropAction {
+    match event {
+        limn_dnd::DndEvent::Hovered { .. } => DropAction::Hover,
+        limn_dnd::DndEvent::Left | limn_dnd::DndEvent::DragEnded => DropAction::Cancel,
+        limn_dnd::DndEvent::Dropped { paths, .. } => DropAction::Drop(paths),
+    }
+}
+
+fn winit_drop_action(event: &winit::event::WindowEvent) -> Option<DropAction> {
     match event {
         winit::event::WindowEvent::HoveredFile(_) => Some(DropAction::Hover),
         winit::event::WindowEvent::HoveredFileCancelled => Some(DropAction::Cancel),
-        winit::event::WindowEvent::DroppedFile(path) => Some(DropAction::Drop(path.clone())),
+        winit::event::WindowEvent::DroppedFile(path) => Some(DropAction::Drop(vec![path.clone()])),
         _ => None,
     }
 }
 
-fn handle_drop_event(ui: &AppWindow, event: &winit::event::WindowEvent, importer: &Importer) {
-    match drop_action(event) {
-        Some(DropAction::Hover) => ui.set_file_drag_active(true),
-        Some(DropAction::Cancel) => ui.set_file_drag_active(false),
-        Some(DropAction::Drop(path)) => {
+fn apply_drop_action(ui: &AppWindow, action: DropAction, importer: &Importer) {
+    match action {
+        DropAction::Hover => ui.set_file_drag_active(true),
+        DropAction::Cancel => ui.set_file_drag_active(false),
+        DropAction::Drop(paths) => {
             ui.set_file_drag_active(false);
-            importer.import_files(vec![path]);
+            importer.import_files(paths);
         }
-        None => {}
+    }
+}
+
+fn handle_drop_event(ui: &AppWindow, event: &winit::event::WindowEvent, importer: &Importer) {
+    if let Some(action) = winit_drop_action(event) {
+        apply_drop_action(ui, action, importer);
     }
 }
 
@@ -136,86 +154,146 @@ fn connect_import(ui: &AppWindow, importer: &Importer) {
 fn poll_picker(
     ui: &AppWindow,
     importer: &Importer,
-    pending: &std::cell::RefCell<Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>>,
+    picker_receiver: &std::cell::RefCell<Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>>,
     timer: &slint::Timer,
 ) {
     use std::sync::mpsc::TryRecvError;
 
-    let result = match pending.borrow().as_ref().map(|receiver| receiver.try_recv()) {
+    let result = match picker_receiver
+        .borrow()
+        .as_ref()
+        .map(|receiver| receiver.try_recv())
+    {
         Some(Err(TryRecvError::Empty)) | None => return,
         Some(result) => result,
     };
-    *pending.borrow_mut() = None;
+    *picker_receiver.borrow_mut() = None;
     timer.stop();
     match result {
         Ok(files) => importer.import_files(files),
-        Err(_) => import::add_message(ui, "File chooser closed unexpectedly.".into()),
+        Err(_) => import::append_feedback_message(ui, "File chooser closed unexpectedly.".into()),
     }
 }
 
-fn connect_picker(ui: &AppWindow, importer: &Importer) {
-    const VIDEO_EXTENSIONS: [&str; 6] = ["mp4", "mkv", "mov", "avi", "webm", "m4v"];
+const VIDEO_EXTENSIONS: [&str; 6] = ["mp4", "mkv", "mov", "avi", "webm", "m4v"];
 
-    #[cfg(target_os = "linux")]
-    {
-        use std::cell::RefCell;
-        use std::rc::Rc;
-        use std::sync::mpsc;
-        use std::time::Duration;
+#[cfg(target_os = "linux")]
+type PickerReceiver =
+    std::rc::Rc<std::cell::RefCell<Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>>>;
 
-        let pending: Rc<RefCell<Option<mpsc::Receiver<Vec<PathBuf>>>>> = Rc::new(RefCell::new(None));
-        let timer = Rc::new(slint::Timer::default());
-        let click_importer = importer.clone();
-        let click_pending = pending.clone();
-        let click_timer = timer.clone();
-        let click_handle = ui.as_weak();
-        ui.on_add_videos_requested(move || {
-            if click_pending.borrow().is_some() {
-                return;
-            }
-            let Some(ui) = click_handle.upgrade() else { return; };
-            // NOTE: the portal dialog lives in another process, so a worker thread can block on it.
-            let (sender, receiver) = mpsc::channel();
-            *click_pending.borrow_mut() = Some(receiver);
-            let worker = std::thread::Builder::new()
-                .name("video-picker".into())
-                .spawn(move || {
-                    let files = rfd::FileDialog::new()
-                        .add_filter("Videos", &VIDEO_EXTENSIONS)
-                        .pick_files()
-                        .unwrap_or_default();
-                    let _ = sender.send(files);
-                });
-            if let Err(error) = worker {
-                *click_pending.borrow_mut() = None;
-                import::add_message(&ui, format!("Cannot open file chooser: {error}"));
-                return;
-            }
+#[cfg(target_os = "linux")]
+fn spawn_picker() -> std::io::Result<std::sync::mpsc::Receiver<Vec<PathBuf>>> {
+    use std::sync::mpsc;
 
-            let poll_importer = click_importer.clone();
-            let poll_pending = click_pending.clone();
-            let poll_timer = click_timer.clone();
-            let poll_handle = click_handle.clone();
-            click_timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
-                if let Some(ui) = poll_handle.upgrade() {
-                    poll_picker(&ui, &poll_importer, &poll_pending, &poll_timer);
-                }
-            });
-        });
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    {
-        // NOTE: the native dialogs on Windows and macOS must run on the main thread.
-        let picker_importer = importer.clone();
-        ui.on_add_videos_requested(move || {
+    let (sender, receiver) = mpsc::channel();
+    // NOTE: the portal dialog lives in another process, so a worker thread can block on it.
+    std::thread::Builder::new()
+        .name("video-picker".into())
+        .spawn(move || {
             let files = rfd::FileDialog::new()
                 .add_filter("Videos", &VIDEO_EXTENSIONS)
                 .pick_files()
                 .unwrap_or_default();
-            picker_importer.import_files(files);
-        });
+            let _ = sender.send(files);
+        })?;
+    Ok(receiver)
+}
+
+#[cfg(target_os = "linux")]
+fn start_picker_polling(
+    ui: &AppWindow,
+    importer: &Importer,
+    picker_receiver: PickerReceiver,
+    timer: std::rc::Rc<slint::Timer>,
+) {
+    use std::time::Duration;
+
+    let poll_importer = importer.clone();
+    let poll_receiver = picker_receiver;
+    let poll_timer = timer.clone();
+    let poll_handle = ui.as_weak();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(100),
+        move || {
+            if let Some(ui) = poll_handle.upgrade() {
+                poll_picker(&ui, &poll_importer, &poll_receiver, &poll_timer);
+            }
+        },
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn connect_picker_with_opener(
+    ui: &AppWindow,
+    importer: &Importer,
+    mut open_picker: impl FnMut() -> std::io::Result<std::sync::mpsc::Receiver<Vec<PathBuf>>> + 'static,
+) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let picker_receiver: PickerReceiver = Rc::new(RefCell::new(None));
+    let timer = Rc::new(slint::Timer::default());
+    let click_importer = importer.clone();
+    let click_receiver = picker_receiver.clone();
+    let click_timer = timer.clone();
+    let click_handle = ui.as_weak();
+    ui.on_add_videos_requested(move || {
+        if click_receiver.borrow().is_some() {
+            return;
+        }
+        let Some(ui) = click_handle.upgrade() else {
+            return;
+        };
+        let receiver = match open_picker() {
+            Ok(receiver) => receiver,
+            Err(error) => {
+                import::append_feedback_message(&ui, format!("Cannot open file chooser: {error}"));
+                return;
+            }
+        };
+        *click_receiver.borrow_mut() = Some(receiver);
+        start_picker_polling(
+            &ui,
+            &click_importer,
+            click_receiver.clone(),
+            click_timer.clone(),
+        );
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn connect_picker(ui: &AppWindow, importer: &Importer) {
+    connect_picker_with_opener(ui, importer, spawn_picker);
+}
+
+#[cfg(not(target_os = "linux"))]
+fn connect_picker(ui: &AppWindow, importer: &Importer) {
+    // NOTE: the native dialogs on Windows and macOS must run on the main thread.
+    let picker_importer = importer.clone();
+    ui.on_add_videos_requested(move || {
+        let files = rfd::FileDialog::new()
+            .add_filter("Videos", &VIDEO_EXTENSIONS)
+            .pick_files()
+            .unwrap_or_default();
+        picker_importer.import_files(files);
+    });
+}
+
+fn copy_output_path(clipboard: &mut Option<arboard::Clipboard>, path: &str) -> Result<(), String> {
+    if path.is_empty() {
+        return Err("This clip has no output path to copy.".into());
     }
+    if clipboard.is_none() {
+        match arboard::Clipboard::new() {
+            Ok(opened) => *clipboard = Some(opened),
+            Err(error) => return Err(format!("Cannot open the clipboard: {error}")),
+        }
+    }
+    let clipboard = clipboard.as_mut().expect("clipboard opened above");
+    clipboard
+        .set_text(path)
+        .map_err(|error| format!("Cannot copy the output path: {error}"))
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -227,24 +305,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "demo-clips")]
     demo_clips::seed(&ui);
 
-    // The clipboard is opened on first use and kept for the app's lifetime: a Wayland offer ends
-    // when its owner is dropped, so a per-click clipboard would copy and paste nothing.
+    // NOTE: keep one handle: on X11 dropping the last handle destroys its selection window and
+    // relies on a clipboard manager; on Wayland a detached server owns the offer.
     let mut clipboard: Option<arboard::Clipboard> = None;
+    let copy_handle = ui.as_weak();
     ui.on_copy_requested(move |path| {
-        if clipboard.is_none() {
-            match arboard::Clipboard::new() {
-                Ok(opened) => clipboard = Some(opened),
-                Err(error) => {
-                    eprintln!("clipboard unavailable: {error}");
-                    return;
-                }
-            }
-        }
-        if let Some(clipboard) = clipboard.as_mut() {
-            if let Err(error) = clipboard.set_text(path.to_string()) {
-                eprintln!("clipboard write failed: {error}");
-            }
-        }
+        let Err(message) = copy_output_path(&mut clipboard, &path) else {
+            return;
+        };
+        let Some(ui) = copy_handle.upgrade() else {
+            return;
+        };
+        import::append_feedback_message(&ui, message);
     });
 
     let result = ui.run();
@@ -261,48 +333,77 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn scratch_directory(name: &str) -> PathBuf {
-        let directory = std::env::temp_dir().join(format!("optima-compress-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).expect("scratch directory");
-        directory
-    }
+    use crate::test_support::TestDirectory;
 
     #[test]
-    fn size_label_never_reports_a_fraction() {
+    fn size_label_rounds_at_the_unit_boundary() {
         assert_eq!(size_label(0), "0 B");
         assert_eq!(size_label(512), "512 B");
         assert_eq!(size_label(2048), "2 KB");
         assert_eq!(size_label(2 * 1024 * 1024), "2 MB");
+        assert_eq!(size_label(1_048_575), "1 MB");
+        assert_eq!(size_label(1_048_064), "1 MB");
+        assert_eq!(size_label(1_048_063), "1023 KB");
     }
 
     #[test]
-    fn imported_paths_preserves_invalid_paths_for_rejection_feedback() {
-        let directory = scratch_directory("transfer");
-        let file = directory.join("clip.mp4");
-        std::fs::write(&file, b"clip").expect("write clip");
+    fn copying_an_empty_output_path_fails_without_opening_the_clipboard() {
+        let mut clipboard = None;
+        let error = copy_output_path(&mut clipboard, "").expect_err("empty path must fail");
+        assert_eq!(error, "This clip has no output path to copy.");
+        assert!(clipboard.is_none());
+    }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires an isolated X11 clipboard; set OPTIMA_TEST_X11_CLIPBOARD=1"]
+    fn copying_an_output_path_writes_the_exact_text_to_a_real_clipboard() {
+        assert!(
+            std::env::var_os("OPTIMA_TEST_X11_CLIPBOARD").is_some(),
+            "Set OPTIMA_TEST_X11_CLIPBOARD=1 only when running under an isolated Xvfb display"
+        );
+        assert!(
+            std::env::var_os("DISPLAY").is_some()
+                && std::env::var_os("WAYLAND_DISPLAY").is_none()
+                && std::env::var_os("WAYLAND_SOCKET").is_none(),
+            "This test requires DISPLAY and no Wayland environment"
+        );
+        let path = "/home/alex/Videos/Compressed/Friend_Clip.mp4";
+        let mut clipboard = None;
+        copy_output_path(&mut clipboard, path).expect("copy output path");
+
+        let mut reader = arboard::Clipboard::new().expect("open clipboard reader");
+        assert_eq!(reader.get_text().expect("read clipboard"), path);
+    }
+
+    #[test]
+    fn imported_paths_preserves_order_and_unreadable_paths() {
+        let paths = [
+            PathBuf::from("/videos/clip.mp4"),
+            PathBuf::from("/videos"),
+            PathBuf::from("/videos/missing.mp4"),
+        ];
         let mut transfer = DataTransfer::default();
-        transfer.set_file_paths([&file, &directory, &directory.join("missing.mp4")]);
+        transfer.set_file_paths(&paths);
 
-        assert_eq!(imported_paths(&transfer), vec![file, directory.clone(), directory.join("missing.mp4")]);
-
-        std::fs::remove_dir_all(&directory).expect("remove scratch");
+        assert_eq!(imported_paths(&transfer), paths);
     }
 
     #[test]
     fn imported_files_rejects_non_video_with_a_video_extension() {
-        let directory = scratch_directory("disguised");
-        let file = directory.join("not-a-video.mp4");
+        let _gst = crate::test_support::lock_gst_tests();
+        let directory = TestDirectory::new("disguised");
+        let file = directory.file("not-a-video.mp4");
         std::fs::write(&file, b"This is not a video.").expect("write non-video");
         let mut transfer = DataTransfer::default();
         transfer.set_file_paths([&file]);
 
         let batch = media::inspect_files(imported_paths(&transfer)).expect("inspect dropped files");
-        assert!(batch.videos.is_empty(), "A renamed text file must not be imported");
+        assert!(
+            batch.videos.is_empty(),
+            "A renamed text file must not be imported"
+        );
         assert_eq!(batch.rejected.len(), 1);
-
-        std::fs::remove_dir_all(&directory).expect("remove scratch");
     }
 
     #[test]
@@ -314,17 +415,43 @@ mod tests {
     fn drop_events_map_to_the_overlay_and_the_imported_path() {
         let file = PathBuf::from("/videos/clip.mp4");
         assert!(matches!(
-            drop_action(&winit::event::WindowEvent::HoveredFile(file.clone())),
+            winit_drop_action(&winit::event::WindowEvent::HoveredFile(file.clone())),
             Some(DropAction::Hover)
         ));
         assert!(matches!(
-            drop_action(&winit::event::WindowEvent::HoveredFileCancelled),
+            winit_drop_action(&winit::event::WindowEvent::HoveredFileCancelled),
             Some(DropAction::Cancel)
         ));
-        match drop_action(&winit::event::WindowEvent::DroppedFile(file.clone())) {
-            Some(DropAction::Drop(path)) => assert_eq!(path, file),
-            other => panic!("expected a dropped path, got {other:?}"),
+        match winit_drop_action(&winit::event::WindowEvent::DroppedFile(file.clone())) {
+            Some(DropAction::Drop(paths)) => assert_eq!(paths, vec![file]),
+            other => panic!("expected dropped paths, got {other:?}"),
         }
-        assert!(drop_action(&winit::event::WindowEvent::Focused(true)).is_none());
+        assert!(winit_drop_action(&winit::event::WindowEvent::Focused(true)).is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn wayland_events_map_to_the_shared_drop_actions() {
+        let file = PathBuf::from("/videos/clip.mp4");
+        assert!(matches!(
+            wayland_drop_action(limn_dnd::DndEvent::Hovered { x: 1.0, y: 2.0 }),
+            DropAction::Hover
+        ));
+        assert!(matches!(
+            wayland_drop_action(limn_dnd::DndEvent::Left),
+            DropAction::Cancel
+        ));
+        assert!(matches!(
+            wayland_drop_action(limn_dnd::DndEvent::DragEnded),
+            DropAction::Cancel
+        ));
+        match wayland_drop_action(limn_dnd::DndEvent::Dropped {
+            x: 1.0,
+            y: 2.0,
+            paths: vec![file.clone()],
+        }) {
+            DropAction::Drop(paths) => assert_eq!(paths, vec![file]),
+            other => panic!("expected dropped paths, got {other:?}"),
+        }
     }
 }

@@ -3,7 +3,11 @@ use slint::{ModelRc, SharedString, VecModel};
 use crate::{AppWindow, AudioTrack, ClipData, ClipState};
 
 fn track(name: &str, info: &str, enabled: bool) -> AudioTrack {
-    AudioTrack { name: name.into(), info: info.into(), enabled }
+    AudioTrack {
+        name: name.into(),
+        info: info.into(),
+        enabled,
+    }
 }
 
 fn clip(
@@ -30,7 +34,15 @@ fn clip(
 
 pub fn seed(ui: &AppWindow) {
     let clips = vec![
-        clip(ui, "ShadowPlay_Clip_01.mp4", "2:45 · 1080p · 142 MB", ClipState::Waiting, 0.0, "", vec![]),
+        clip(
+            ui,
+            "ShadowPlay_Clip_01.mp4",
+            "2:45 · 1080p · 142 MB",
+            ClipState::Waiting,
+            0.0,
+            "",
+            vec![],
+        ),
         clip(
             ui,
             "Ranked_Highlights.mp4",

@@ -1,8 +1,9 @@
 use super::*;
-use crate::test_support::{TestDirectory, write_media};
+use crate::test_support::{TestDirectory, write_audio, write_image, write_video};
 
 #[test]
 fn content_not_extension_decides_which_files_in_a_mixed_batch_are_videos() {
+    let _gst = crate::test_support::lock_gst_tests();
     let directory = TestDirectory::new("mixed");
     let video = directory.file("game #1 % тест.txt");
     let audio = directory.file("audio.mp4");
@@ -12,18 +13,9 @@ fn content_not_extension_decides_which_files_in_a_mixed_batch_are_videos() {
     let corrupt = directory.file("truncated.mkv");
     let unsupported = directory.file("unsupported.mkv");
     let missing = directory.file("missing.mp4");
-    write_media(
-        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 ! vp8enc ! matroskamux ! filesink name=output",
-        &video,
-    );
-    write_media(
-        "audiotestsrc num-buffers=3 ! wavenc ! filesink name=output",
-        &audio,
-    );
-    write_media(
-        "videotestsrc num-buffers=1 ! video/x-raw,width=16,height=16 ! pngenc ! filesink name=output",
-        &image,
-    );
+    write_video(&video);
+    write_audio(&audio);
+    write_image(&image);
     std::fs::write(&text, b"This is not a video.").expect("write text fixture");
     std::fs::write(&empty, []).expect("write empty fixture");
     let mut truncated = std::fs::read(&video).expect("read video fixture");
@@ -70,6 +62,21 @@ fn content_not_extension_decides_which_files_in_a_mixed_batch_are_videos() {
             .expect("file must be rejected");
         assert_eq!(rejection.error, expected, "{rejection:?}");
     }
+    // NOTE: typefind classification varies by plugin set, so accept either rejection category.
+    for path in [text, empty, corrupt] {
+        let rejection = batch
+            .rejected
+            .iter()
+            .find(|rejection| rejection.path == path)
+            .expect("file must be rejected");
+        assert!(
+            matches!(
+                rejection.error,
+                VideoError::NotVideo | VideoError::Discovery(_)
+            ),
+            "{rejection:?}"
+        );
+    }
     for path in [missing, directory.0.clone()] {
         let rejection = batch
             .rejected
@@ -84,13 +91,39 @@ fn content_not_extension_decides_which_files_in_a_mixed_batch_are_videos() {
 }
 
 #[test]
-fn missing_codecs_are_not_misreported_as_non_video_files() {
-    for error in [
-        gst::glib::Error::new(gst::CoreError::MissingPlugin, "Missing decoder"),
-        gst::glib::Error::new(gst::StreamError::CodecNotFound, "Unknown codec"),
-    ] {
-        assert_eq!(discovery_error(error), VideoError::MissingPlugins);
-    }
+fn discovery_errors_map_to_user_facing_categories() {
+    assert_eq!(
+        discovery_error(gst::glib::Error::new(
+            gst::CoreError::MissingPlugin,
+            "Missing decoder"
+        )),
+        VideoError::MissingPlugins
+    );
+    assert_eq!(
+        discovery_error(gst::glib::Error::new(
+            gst::StreamError::CodecNotFound,
+            "Unknown codec"
+        )),
+        VideoError::MissingPlugins
+    );
+    assert_eq!(
+        discovery_error(gst::glib::Error::new(
+            gst::StreamError::TypeNotFound,
+            "No type"
+        )),
+        VideoError::NotVideo
+    );
+    assert!(matches!(
+        discovery_error(gst::glib::Error::new(
+            gst::ResourceError::OpenRead,
+            "Denied"
+        )),
+        VideoError::Unreadable(_)
+    ));
+    assert!(matches!(
+        discovery_error(gst::glib::Error::new(gst::StreamError::Decode, "Bad data")),
+        VideoError::Discovery(_)
+    ));
 }
 
 #[test]
@@ -106,13 +139,13 @@ fn paths_that_cannot_round_trip_through_the_ui_are_rejected() {
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
 
+    let _gst = crate::test_support::lock_gst_tests();
     let directory = TestDirectory::new("non-utf8");
     let original = directory.file("video.mkv");
-    let path = directory.0.join(OsString::from_vec(b"video-\xff.mkv".to_vec()));
-    write_media(
-        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 ! vp8enc ! matroskamux ! filesink name=output",
-        &original,
-    );
+    let path = directory
+        .0
+        .join(OsString::from_vec(b"video-\xff.mkv".to_vec()));
+    write_video(&original);
     std::fs::rename(original, &path).expect("rename video fixture");
 
     let batch = inspect_files(vec![path.clone()]).expect("inspect non-UTF-8 path");

@@ -1,7 +1,16 @@
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 use gst::prelude::*;
 use gstreamer as gst;
+
+static GST_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+pub fn lock_gst_tests() -> MutexGuard<'static, ()> {
+    GST_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
 
 pub struct TestDirectory(pub PathBuf);
 
@@ -23,7 +32,28 @@ impl Drop for TestDirectory {
     }
 }
 
-pub fn write_media(description: &str, path: &Path) {
+pub fn write_video(path: &Path) {
+    write_media(
+        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 ! vp8enc ! matroskamux ! filesink name=output",
+        path,
+    );
+}
+
+pub fn write_audio(path: &Path) {
+    write_media(
+        "audiotestsrc num-buffers=3 ! wavenc ! filesink name=output",
+        path,
+    );
+}
+
+pub fn write_image(path: &Path) {
+    write_media(
+        "videotestsrc num-buffers=1 ! video/x-raw,width=16,height=16 ! pngenc ! filesink name=output",
+        path,
+    );
+}
+
+fn write_media(description: &str, path: &Path) {
     gst::init().expect("initialize GStreamer for fixtures");
     let pipeline = gst::parse::launch(description)
         .expect("create fixture pipeline")
