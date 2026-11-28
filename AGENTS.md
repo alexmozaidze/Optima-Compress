@@ -80,7 +80,7 @@ UI work is not done until it has been looked at. Four levels, cheapest first:
 
 ## License
 
-GPL-3.0-only, Copyright (C) 2026 Alex Mozaidze. The bundled Liberation Sans fonts are under the SIL
+GPL-3.0-only, Copyright (C) 2026 Alexei Mozaidze. The bundled Liberation Sans fonts are under the SIL
 Open Font License 1.1; see `FONT-LICENSES.md`.
 
 ## Conventions
