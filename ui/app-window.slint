@@ -5,6 +5,8 @@ import { VideoList } from "components/video-list.slint";
 import { SelectionSettings } from "components/selection-settings.slint";
 import { ButtonFocusArea, ClickFocusArea } from "components/primitives.slint";
 import { ImportFeedback } from "components/import-feedback.slint";
+import "fonts/LiberationSans-Regular.ttf";
+import "fonts/LiberationSans-Bold.ttf";
 
 component SelectionActionButton inherits Rectangle {
     in property <image> icon;
@@ -74,13 +76,13 @@ export component AppWindow inherits Window {
     in-out property <string> import-message;
     in-out property <string> clipboard-message;
 
-    title: "QuickClip Compress";
+    title: "Optima Compress";
     background: Theme.window-bg;
     preferred-width: 1141px;
     preferred-height: 762px;
     min-width: 320px;
     min-height: 400px;
-    default-font-family: "Open Sans";
+    default-font-family: "Liberation Sans";
     default-font-size: 14px;
 
     property <bool> tablet: root.width < 61.54rem;
@@ -150,7 +152,7 @@ export component AppWindow inherits Window {
                         ? (root.selected-count == 1 ? "1 video selected" : root.selected-count + " videos selected")
                         : (root.clips.length == 1 ? "1 video" : root.clips.length + " videos");
                     color: Theme.text;
-                    font-size: 1.08rem;
+                    font-size: 15px;
                     font-weight: 600;
                     vertical-alignment: center;
                     overflow: elide;

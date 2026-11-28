@@ -1,29 +1,26 @@
 [package]
-name = "slint-rust-template"
+name = "optima-compress"
+license = "GPL-3.0-only"
 version = "0.1.0"
 edition = "2024"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
 # Backend and renderer are pinned rather than inherited from slint's defaults, so Qt can never
 # enter the build. Mirrors the subset of slint's defaults the app uses, with backend-winit in
 # place of backend-default.
-# NOTE: winit-only, with three renderers picked in Slint's documented order: Skia, then FemtoVG,
-# then software. Skia comes first because slint-viewer renders this UI with Skia and FemtoVG's text
-# rasteriser makes the same markup look softer. Do not add another backend: Slint tries Qt before
-# winit, and the Qt renderer is QPainter, software-only.
-slint = { version = "1.18.1", default-features = false, features = [
+# NOTE: winit-only. FemtoVG is the app renderer, with the software renderer as its fallback; Skia
+# is intentionally absent. Do not add another backend: Slint tries Qt before winit.
+slint = { version = "1.19.1", default-features = false, features = [
     "std",
     "backend-winit",
     # NOTE: the winit backend ignores file drops, so the host hooks DroppedFile through
     # WinitWindowAccessor::on_winit_window_event and needs the winit re-exports.
     "unstable-winit-030",
-    "renderer-skia",
     "renderer-femtovg",
     "renderer-software",
     "accessibility",
-    "compat-1-2",
+    "compat-1-18",
 ] }
 # Text-only clipboard for the per-row Copy action. The default features pull image support the
 # app never uses; wayland-data-control covers the compositor the app runs under.
@@ -45,14 +42,27 @@ pollster = "0.2"
 rfd = "0.15"
 
 [build-dependencies]
-slint-build = "1.18.1"
+slint-build = "1.19.1"
 
 [dev-dependencies]
-i-slint-backend-testing = "=1.18.1"
+i-slint-backend-testing = "=1.19.1"
+
+[lib]
+name = "optima_compress"
+path = "src/lib.rs"
+
+[[bin]]
+name = "optima-compress"
+path = "src/main.rs"
+
+[[bin]]
+name = "ui-test-app"
+path = "src/bin/ui-test-app.rs"
+required-features = ["test-clips"]
 
 [features]
-# Test-only: seeds clips in the Rust host for the UI regressions.
-demo-clips = []
+# Test-only: seeds clips for the UI test binary. The product binary never enables it.
+test-clips = []
 
 [profile.dev]
 # The UI is interactive; the generated markup code stays cheap to rebuild.

@@ -11,6 +11,7 @@ pub struct AudioTrack {
     pub name: String,
     pub info: String,
     pub stream_index: usize,
+    pub stream_id: Option<String>,
 }
 
 #[derive(Debug)]
@@ -21,6 +22,7 @@ pub struct VideoFile {
     height: u32,
     duration: Option<gst::ClockTime>,
     audio_tracks: Vec<AudioTrack>,
+    video_stream_id: Option<String>,
 }
 
 impl VideoFile {
@@ -46,6 +48,10 @@ impl VideoFile {
 
     pub fn audio_tracks(&self) -> &[AudioTrack] {
         &self.audio_tracks
+    }
+
+    pub fn video_stream_id(&self) -> Option<&str> {
+        self.video_stream_id.as_deref()
     }
 }
 
@@ -150,6 +156,7 @@ fn inspect_file(discoverer: &Discoverer, path: &Path) -> Result<VideoFile, Video
         height: video_stream.height(),
         duration: info.duration(),
         audio_tracks,
+        video_stream_id: video_stream.stream_id().map(|id| id.to_string()),
     })
 }
 
@@ -183,6 +190,7 @@ fn audio_track(number: usize, stream: &DiscovererAudioInfo) -> AudioTrack {
         name,
         info,
         stream_index: number,
+        stream_id: stream.stream_id().map(|id| id.to_string()),
     }
 }
 

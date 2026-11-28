@@ -17,7 +17,7 @@ fn clip(
     metadata: &str,
     state: ClipState,
     progress: f32,
-    output_path: &str,
+    output_path: impl Into<SharedString>,
     audio_tracks: Vec<AudioTrack>,
 ) -> ClipData {
     ClipData {
@@ -33,7 +33,7 @@ fn clip(
     }
 }
 
-pub fn seed(ui: &AppWindow) {
+pub fn install(ui: &AppWindow) {
     let clips = vec![
         clip(
             ui,
@@ -69,7 +69,10 @@ pub fn seed(ui: &AppWindow) {
             "0:30 · 720p · 18 MB",
             ClipState::Finished,
             1.0,
-            "/home/alex/Videos/Compressed/Friend_Clip.mp4",
+            std::env::temp_dir()
+                .join("optima-compress-test/Friend_Clip.mp4")
+                .to_string_lossy()
+                .into_owned(),
             vec![
                 track(0, "Desktop audio", "AAC · Stereo · 48 kHz", true),
                 track(1, "Microphone", "AAC · Mono · 44.1 kHz", true),

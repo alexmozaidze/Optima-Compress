@@ -1,4 +1,4 @@
-"""Run after SLINT_EMIT_DEBUG_INFO=1 cargo build --features slint/mcp,demo-clips.
+"""Run after SLINT_EMIT_DEBUG_INFO=1 cargo build --features slint/mcp,test-clips.
 
 AudioOverflowTests loads fixture data through slint-viewer, so it needs slint-viewer and Xvfb;
 it skips when either is missing.
@@ -54,7 +54,7 @@ class AppWindowTests(unittest.TestCase):
     ]
 
     def command(self):
-        return [ROOT / "target/debug/slint-rust-template"]
+        return [ROOT / "target/debug/ui-test-app"]
 
     def environment(self, port):
         environment = {
@@ -1015,7 +1015,7 @@ class SelectionTests(AppWindowTests):
         self.assertIn("AUDIO", self.labels())
         self.assert_no_segmented_selection()
 
-    def test_demo_audio_scrolls_with_the_menu(self):
+    def test_audio_scrolls_with_the_menu(self):
         self.click(self.rows[1])
         self.assert_audio_menu_scrolling(["Game audio", "Microphone", "Party chat", "Music", "Commentary", "System audio", "Alerts", "Voice chat", "Sound effects"])
         commentary = self.audio_track("Commentary")

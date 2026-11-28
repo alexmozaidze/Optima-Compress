@@ -61,8 +61,9 @@ pub fn write_video_with_two_audio_tracks(path: &Path) {
 }
 
 pub fn write_compression_video(path: &Path) {
+    // NOTE: 32x32 survives the 16x16 output cap and 1800 frames leave the cancel test a progress window.
     write_media(
-        "videotestsrc num-buffers=600 ! video/x-raw,width=320,height=180,framerate=30/1 ! vp8enc ! matroskamux ! filesink name=output",
+        "videotestsrc num-buffers=1800 ! video/x-raw,width=32,height=32,framerate=30/1 ! vp8enc ! matroskamux ! filesink name=output",
         path,
     );
 }

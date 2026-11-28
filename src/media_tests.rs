@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_support::{
     TestDirectory, write_audio, write_image, write_video, write_video_with_audio,
+    write_video_with_two_audio_tracks,
 };
 
 #[test]
@@ -212,5 +213,33 @@ fn paths_that_cannot_round_trip_through_the_ui_are_rejected() {
     assert_eq!(
         batch.rejected[0].error,
         VideoError::Unreadable("File path is not valid UTF-8.".into())
+    );
+}
+
+#[test]
+fn discovered_streams_expose_stable_stream_ids() {
+    let _gst = crate::test_support::lock_gst_tests();
+    let directory = TestDirectory::new("stream-ids");
+    let video = directory.file("tracks.mkv");
+    write_video_with_two_audio_tracks(&video);
+
+    let batch = inspect_files(vec![video]).expect("inspect two-track video");
+    let file = batch.videos.first().expect("one video");
+
+    assert!(
+        file.video_stream_id().is_some_and(|id| !id.is_empty()),
+        "stream-id selection needs the video id"
+    );
+    let audio_ids: Vec<_> = file
+        .audio_tracks()
+        .iter()
+        .map(|track| track.stream_id.as_deref())
+        .collect();
+    assert_eq!(audio_ids.len(), 2);
+    assert!(
+        audio_ids
+            .iter()
+            .all(|id| id.is_some_and(|id| !id.is_empty())),
+        "every audio track needs its stream id: {audio_ids:?}"
     );
 }

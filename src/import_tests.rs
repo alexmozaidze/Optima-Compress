@@ -1,4 +1,15 @@
-use super::*;
+use std::path::Path;
+
+use slint::winit_030::winit;
+use slint::{ComponentHandle, DataTransfer};
+
+use crate::AppWindow;
+use crate::ClipState;
+use crate::clip_view::size_label;
+use crate::drag_drop::{DropAction, apply_drop_action, connect, handle_drop_event};
+use crate::import::Importer;
+#[cfg(target_os = "linux")]
+use crate::picker::{connect_with_opener, poll_picker};
 use crate::test_support::{TestDirectory, write_video, write_video_with_two_audio_tracks};
 use slint::{Model, ModelRc, VecModel};
 use std::rc::Rc;
@@ -67,7 +78,7 @@ fn picker_callback_imports_successful_results_and_allows_retry(
         second_receiver,
     ])));
     let opener_receivers = receivers.clone();
-    connect_picker_with_opener(ui, importer, move || {
+    connect_with_opener(ui, importer, move || {
         opener_receivers
             .borrow_mut()
             .pop_front()
@@ -211,7 +222,7 @@ fn imports_validate_off_thread_preserve_edits_and_report_rejections() {
     std::fs::write(&text, b"This is not a video.").expect("write non-video fixture");
     let ui = AppWindow::new().expect("create test window");
     let importer = Importer::new(&ui).expect("create test importer");
-    connect_import(&ui, &importer);
+    connect(&ui, &importer);
     ui.set_file_drag_active(true);
     apply_drop_action(&ui, DropAction::Drop(Vec::new()), &importer);
     assert!(!ui.get_file_drag_active());
@@ -339,5 +350,6 @@ fn imports_validate_off_thread_preserve_edits_and_report_rejections() {
     #[cfg(target_os = "linux")]
     picker_callback_imports_successful_results_and_allows_retry(&ui, &importer);
 
+    // NOTE: the compression host suite shares this thread-affine Slint event loop.
     crate::compression::tests::run_all();
 }

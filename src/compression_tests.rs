@@ -157,7 +157,357 @@ fn host_encode_finishes_and_refreshes_selection_action_counts() {
         "{}",
         ui.get_import_message()
     );
+    run_for(&ui, Duration::from_millis(100));
+    assert!(
+        !compressor.timer.running(),
+        "update polling must stop once no jobs remain"
+    );
 
+    compressor.shutdown();
+}
+
+fn duplicate_source_rows_keep_the_unqueued_row_waiting() {
+    let directory = TestDirectory::new("compression-duplicate-source");
+    let source = directory.file("shared.mkv");
+    write_compression_video(&source);
+    let ui = test_ui();
+    let mut first = clip(source.clone(), true, "1");
+    first.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    let mut second = clip(source, true, "2");
+    second.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    set_clips(&ui, vec![first, second]);
+    let mut compressor = Compressor::new(&ui, directory.file("output")).expect("create compressor");
+    connect_compression(&ui, &compressor);
+
+    ui.invoke_compress_requested();
+
+    run_until(&ui, "duplicate source settings warning", |ui| {
+        ui.get_import_message()
+            .contains("another row for this file is already queued")
+    });
+    run_until(&ui, "queued row compressing", |ui| {
+        ui.get_clips()
+            .row_data(0)
+            .is_some_and(|clip| clip.state == ClipState::Compressing && clip.progress > 0.0)
+    });
+    assert_eq!(
+        ui.get_clips().row_data(1).expect("duplicate row").state,
+        ClipState::Waiting,
+        "an unqueued duplicate must not show the queued job's progress"
+    );
+    ui.invoke_compress_requested();
+    run_until(&ui, "already compressing warning", |ui| {
+        ui.get_import_message()
+            .contains("this file is already being compressed")
+    });
+    let clips = ui.get_clips();
+    let model = clips
+        .as_any()
+        .downcast_ref::<VecModel<ClipData>>()
+        .expect("vec model");
+    let mut optimistic = model.row_data(1).expect("duplicate row");
+    optimistic.state = ClipState::Compressing;
+    model.set_row_data(1, optimistic);
+    run_for(&ui, Duration::from_millis(100));
+    assert_eq!(
+        model.row_data(1).expect("duplicate row").state,
+        ClipState::Waiting,
+        "the host must undo the UI's optimistic state for a refused duplicate"
+    );
+    run_until(&ui, "queued row finished", |ui| {
+        ui.get_clips()
+            .row_data(0)
+            .is_some_and(|clip| clip.state == ClipState::Finished)
+    });
+
+    let clips = ui.get_clips();
+    let queued = clips.row_data(0).expect("queued row");
+    let duplicate = clips.row_data(1).expect("duplicate row");
+    assert_eq!(queued.state, ClipState::Finished);
+    assert!(!queued.output_path.is_empty());
+    assert_eq!(duplicate.state, ClipState::Waiting);
+    assert_eq!(duplicate.progress, 0.0);
+    assert!(duplicate.output_path.is_empty());
+    assert_eq!(ui.get_selected_finished_count(), 1);
+    assert_eq!(ui.get_selected_waiting_count(), 1);
+    let first_output = queued.output_path.clone();
+
+    ui.invoke_compress_requested();
+    run_until(&ui, "duplicate row recompressed", |ui| {
+        ui.get_clips()
+            .row_data(1)
+            .is_some_and(|clip| clip.state == ClipState::Finished)
+    });
+
+    let clips = ui.get_clips();
+    let first = clips.row_data(0).expect("first row");
+    let second = clips.row_data(1).expect("second row");
+    assert_eq!(first.output_path, first_output);
+    assert_ne!(first.output_path, second.output_path);
+    compressor.shutdown();
+}
+
+fn deleting_an_earlier_duplicate_still_records_the_output() {
+    let directory = TestDirectory::new("compression-delete-earlier-duplicate");
+    let source = directory.file("shared.mkv");
+    write_compression_video(&source);
+    let ui = test_ui();
+    let mut finished = clip(source.clone(), false, "1");
+    finished.state = ClipState::Finished;
+    finished.progress = 1.0;
+    finished.output_path = "old.mp4".into();
+    finished.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    let mut waiting = clip(source.clone(), true, "1");
+    waiting.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    set_clips(&ui, vec![finished, waiting]);
+    let output_directory = directory.file("output");
+    let mut compressor = Compressor::new(&ui, output_directory.clone()).expect("create compressor");
+    connect_compression(&ui, &compressor);
+
+    ui.invoke_compress_requested();
+    run_until(&ui, "second duplicate compressing", |ui| {
+        ui.get_clips()
+            .row_data(1)
+            .is_some_and(|clip| clip.state == ClipState::Compressing && clip.progress > 0.0)
+    });
+
+    let clips = ui.get_clips();
+    let mut earlier = clips.row_data(0).expect("earlier row");
+    let mut queued = clips.row_data(1).expect("queued row");
+    earlier.selected = true;
+    queued.selected = false;
+    set_clips(&ui, vec![earlier, queued.clone()]);
+    ui.invoke_delete_requested();
+    set_clips(&ui, vec![queued]);
+
+    run_until(&ui, "surviving duplicate finished", |ui| {
+        ui.get_clips()
+            .row_data(0)
+            .is_some_and(|clip| clip.state == ClipState::Finished && !clip.output_path.is_empty())
+    });
+    assert!(output_directory.join("shared.mp4").exists());
+    compressor.shutdown();
+}
+
+fn deleting_an_earlier_duplicate_keeps_the_job_on_the_real_row() {
+    let directory = TestDirectory::new("compression-delete-earlier-three");
+    let source = directory.file("shared.mkv");
+    write_compression_video(&source);
+    let ui = test_ui();
+    let mut first = clip(source.clone(), false, "1");
+    first.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    let mut second = clip(source.clone(), true, "1");
+    second.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    let mut third = clip(source.clone(), false, "1");
+    third.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    set_clips(&ui, vec![first, second, third]);
+    let output_directory = directory.file("output");
+    let mut compressor = Compressor::new(&ui, output_directory.clone()).expect("create compressor");
+    connect_compression(&ui, &compressor);
+
+    ui.invoke_compress_requested();
+    run_until(&ui, "middle duplicate compressing", |ui| {
+        ui.get_clips()
+            .row_data(1)
+            .is_some_and(|clip| clip.state == ClipState::Compressing && clip.progress > 0.0)
+    });
+
+    let clips = ui.get_clips();
+    let mut earlier = clips.row_data(0).expect("earlier row");
+    let mut queued = clips.row_data(1).expect("queued row");
+    let remaining = clips.row_data(2).expect("remaining row");
+    earlier.selected = true;
+    queued.selected = false;
+    set_clips(&ui, vec![earlier, queued.clone(), remaining.clone()]);
+    ui.invoke_delete_requested();
+    set_clips(&ui, vec![queued, remaining]);
+
+    run_until(&ui, "queued middle row finished", |ui| {
+        ui.get_clips()
+            .row_data(0)
+            .is_some_and(|clip| clip.state == ClipState::Finished && !clip.output_path.is_empty())
+    });
+    let clips = ui.get_clips();
+    assert_eq!(
+        clips.row_data(1).expect("remaining row").state,
+        ClipState::Waiting
+    );
+    assert!(
+        clips
+            .row_data(1)
+            .expect("remaining row")
+            .output_path
+            .is_empty()
+    );
+    assert!(output_directory.join("shared.mp4").exists());
+    compressor.shutdown();
+}
+
+fn cancelling_after_an_earlier_duplicate_deletion_stops_the_job() {
+    let directory = TestDirectory::new("compression-cancel-after-shift");
+    let source = directory.file("shared.mkv");
+    write_compression_video(&source);
+    let ui = test_ui();
+    let mut first = clip(source.clone(), false, "1");
+    first.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    let mut second = clip(source.clone(), true, "1");
+    second.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    let mut third = clip(source.clone(), false, "1");
+    third.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    set_clips(&ui, vec![first, second, third]);
+    let output_directory = directory.file("output");
+    let mut compressor = Compressor::new(&ui, output_directory.clone()).expect("create compressor");
+    connect_compression(&ui, &compressor);
+
+    ui.invoke_compress_requested();
+    run_until(&ui, "middle duplicate compressing", |ui| {
+        ui.get_clips()
+            .row_data(1)
+            .is_some_and(|clip| clip.state == ClipState::Compressing && clip.progress > 0.0)
+    });
+
+    let clips = ui.get_clips();
+    let mut earlier = clips.row_data(0).expect("earlier row");
+    let mut queued = clips.row_data(1).expect("queued row");
+    let remaining = clips.row_data(2).expect("remaining row");
+    earlier.selected = true;
+    queued.selected = false;
+    set_clips(&ui, vec![earlier, queued.clone(), remaining.clone()]);
+    ui.invoke_delete_requested();
+    queued.selected = true;
+    set_clips(&ui, vec![queued, remaining]);
+
+    ui.invoke_cancel_requested();
+    run_until(&ui, "shifted job cancelled", |ui| {
+        ui.get_clips()
+            .row_data(0)
+            .is_some_and(|clip| clip.state == ClipState::Waiting)
+    });
+    assert!(!output_directory.join("shared.mp4").exists());
+    compressor.shutdown();
+}
+
+fn a_refused_duplicate_after_a_deletion_stays_waiting() {
+    let directory = TestDirectory::new("compression-refused-after-delete");
+    let source = directory.file("shared.mkv");
+    write_compression_video(&source);
+    let ui = test_ui();
+    let mut first = clip(source.clone(), false, "1");
+    first.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    let mut second = clip(source.clone(), true, "1");
+    second.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    let mut third = clip(source.clone(), false, "1");
+    third.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    set_clips(&ui, vec![first, second, third]);
+    let output_directory = directory.file("output");
+    let mut compressor = Compressor::new(&ui, output_directory.clone()).expect("create compressor");
+    connect_compression(&ui, &compressor);
+
+    ui.invoke_compress_requested();
+    run_until(&ui, "middle duplicate compressing", |ui| {
+        ui.get_clips()
+            .row_data(1)
+            .is_some_and(|clip| clip.state == ClipState::Compressing && clip.progress > 0.0)
+    });
+
+    let clips = ui.get_clips();
+    let mut earlier = clips.row_data(0).expect("earlier row");
+    let mut queued = clips.row_data(1).expect("queued row");
+    let third = clips.row_data(2).expect("third row");
+    earlier.selected = true;
+    queued.selected = false;
+    set_clips(&ui, vec![earlier, queued.clone(), third.clone()]);
+    ui.invoke_delete_requested();
+    set_clips(&ui, vec![queued, third]);
+
+    let clips = ui.get_clips();
+    let mut queued = clips.row_data(0).expect("queued row");
+    let mut refused = clips.row_data(1).expect("refused row");
+    queued.selected = false;
+    refused.selected = true;
+    set_clips(&ui, vec![queued, refused.clone()]);
+    ui.invoke_compress_requested();
+    let clips = ui.get_clips();
+    let model = clips
+        .as_any()
+        .downcast_ref::<VecModel<ClipData>>()
+        .expect("vec model");
+    let mut optimistic = model.row_data(1).expect("refused row");
+    optimistic.state = ClipState::Compressing;
+    model.set_row_data(1, optimistic);
+    run_for(&ui, Duration::from_millis(100));
+
+    let clips = ui.get_clips();
+    assert!(
+        matches!(
+            clips.row_data(0).expect("queued row").state,
+            ClipState::Compressing | ClipState::Finished
+        ),
+        "the real job row must keep the job"
+    );
+    assert_eq!(
+        clips.row_data(1).expect("refused row").state,
+        ClipState::Waiting,
+        "the refused duplicate must settle to Waiting"
+    );
+    run_until(&ui, "queued row finished after refusal", |ui| {
+        ui.get_clips()
+            .row_data(0)
+            .is_some_and(|clip| clip.state == ClipState::Finished && !clip.output_path.is_empty())
+    });
+    let clips = ui.get_clips();
+    assert_eq!(
+        clips.row_data(1).expect("refused row").state,
+        ClipState::Waiting
+    );
+    assert!(
+        clips
+            .row_data(1)
+            .expect("refused row")
+            .output_path
+            .is_empty()
+    );
+    assert!(output_directory.join("shared.mp4").exists());
+    compressor.shutdown();
+}
+
+fn deleting_a_waiting_duplicate_lets_the_running_job_finish() {
+    let directory = TestDirectory::new("compression-delete-duplicate");
+    let source = directory.file("shared.mkv");
+    write_compression_video(&source);
+    let ui = test_ui();
+    let mut first = clip(source.clone(), true, "1");
+    first.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    let mut second = clip(source.clone(), true, "1");
+    second.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
+    set_clips(&ui, vec![first, second]);
+    let output_directory = directory.file("output");
+    let mut compressor = Compressor::new(&ui, output_directory.clone()).expect("create compressor");
+    connect_compression(&ui, &compressor);
+
+    ui.invoke_compress_requested();
+    run_until(&ui, "first duplicate compressing", |ui| {
+        ui.get_clips()
+            .row_data(0)
+            .is_some_and(|clip| clip.state == ClipState::Compressing && clip.progress > 0.0)
+    });
+
+    let clips = ui.get_clips();
+    let mut queued = clips.row_data(0).expect("queued row");
+    let mut duplicate = clips.row_data(1).expect("duplicate row");
+    queued.selected = false;
+    duplicate.selected = true;
+    set_clips(&ui, vec![queued.clone(), duplicate]);
+    ui.invoke_delete_requested();
+    queued.selected = true;
+    set_clips(&ui, vec![queued]);
+
+    run_until(&ui, "queued row finishes after sibling deletion", |ui| {
+        ui.get_clips()
+            .row_data(0)
+            .is_some_and(|clip| clip.state == ClipState::Finished)
+    });
+    assert!(output_directory.join("shared.mp4").exists());
     compressor.shutdown();
 }
 
@@ -242,6 +592,25 @@ fn host_encode_errors_return_the_clip_to_waiting_with_feedback() {
 }
 
 #[test]
+fn stop_job_keeps_a_finalized_output_that_was_not_polled() {
+    let directory = TestDirectory::new("compression-shutdown-finalized");
+    let output = directory.file("finished.mp4");
+    std::fs::write(&output, b"encoded output").expect("write finalized output");
+    let control = super::JobControl {
+        cancel: std::sync::atomic::AtomicBool::new(false),
+        completed_output: std::sync::Mutex::new(Some(output.clone())),
+    };
+
+    super::worker::stop_job(&control);
+
+    assert!(control.cancel.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(
+        output.exists(),
+        "shutdown must not delete an output the worker already finalized"
+    );
+}
+
+#[test]
 fn cancelling_a_finalized_job_removes_its_unaccepted_output() {
     let directory = TestDirectory::new("compression-finalize-cancel");
     let output = directory.file("finalized.mp4");
@@ -262,6 +631,12 @@ fn cancelling_a_finalized_job_removes_its_unaccepted_output() {
 
 pub(crate) fn run_all() {
     host_encode_finishes_and_refreshes_selection_action_counts();
+    duplicate_source_rows_keep_the_unqueued_row_waiting();
+    deleting_a_waiting_duplicate_lets_the_running_job_finish();
+    deleting_an_earlier_duplicate_still_records_the_output();
+    deleting_an_earlier_duplicate_keeps_the_job_on_the_real_row();
+    cancelling_after_an_earlier_duplicate_deletion_stops_the_job();
+    a_refused_duplicate_after_a_deletion_stays_waiting();
     cancel_and_delete_stop_workers_and_ignore_stale_progress();
     host_encode_errors_return_the_clip_to_waiting_with_feedback();
 }
