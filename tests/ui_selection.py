@@ -421,21 +421,18 @@ class SelectionTests(AppWindowTests):
         self.call("invoke_accessibility_action", elementHandle=clear, action="Default_")
         self.assertEqual(self.selected(), [False, False, False])
 
-    def test_unselected_toolbar_keeps_selection_actions_disabled(self):
+    def test_unselected_toolbar_offers_selection_shortcuts(self):
         toolbar = self.find("AppWindow::selection-toolbar")
         elements = self.call("get_element_tree", elementHandle=toolbar, maxElements=100)["elements"]
         buttons = [entry for entry in elements if entry.get("accessibleRole") == "Button"]
-        self.assertEqual([button["accessibleLabel"] for button in buttons], ["Add videos"])
-        self.assert_selection_actions()
-        actions = list(self.selection_actions().values())
-        centers = [
-            action["absolutePosition"]["y"] + action["size"]["height"] / 2
-            for action in actions
-        ]
-        self.assertLess(max(centers) - min(centers), 1)
+        self.assertEqual(
+            [button["accessibleLabel"] for button in buttons],
+            ["Select all videos", "Add videos"],
+        )
+        self.assertEqual(self.selection_action_labels(), [])
 
     def test_selection_actions_match_selected_video_states(self):
-        self.assert_selection_actions()
+        self.assertEqual(self.selection_action_labels(), [])
         self.click(self.rows[0])
         self.assert_selection_actions("Compress selected videos", "Delete selected videos")
         self.click(self.rows[1], control=True)
@@ -445,7 +442,7 @@ class SelectionTests(AppWindowTests):
         self.click(self.rows[2], control=True)
         self.assert_selection_actions(*self.selection_action_names)
         self.click(self.find("AppWindow::clear-touch"))
-        self.assert_selection_actions()
+        self.assertEqual(self.selection_action_labels(), [])
 
     def test_ctrl_a_selects_all_videos_and_plain_a_does_not(self):
         self.press_control_a()
@@ -453,6 +450,12 @@ class SelectionTests(AppWindowTests):
         self.call("dispatch_key_event", windowHandle=self.window, text="\u001b")
         self.call("dispatch_key_event", windowHandle=self.window, text="a")
         self.assertEqual(self.selected(), [False, False, False])
+
+    def test_select_all_button_selects_every_video(self):
+        self.click(self.find("AppWindow::select-all-touch"))
+        self.assertEqual(self.selected(), [True, True, True])
+        self.assertIn("3 of 3 videos selected", self.labels())
+        self.assertEqual(self.selection_action_labels(), self.selection_action_names)
 
     def test_escape_clears_selection_after_settings_take_focus(self):
         self.click(self.rows[0])
@@ -568,25 +571,25 @@ class SelectionTests(AppWindowTests):
         self.press_selection_action("Delete selected videos")
         self.assertEqual(self.visible_file_names(), ["Ranked_Highlights.mp4", "Friend_Clip.mp4"])
         self.assertIn("2 videos", self.labels(toolbar))
-        self.assert_selection_actions()
+        self.assertEqual(self.selection_action_labels(), [])
 
     def test_deleting_selected_videos_removes_the_whole_selection(self):
         toolbar = self.find("AppWindow::selection-toolbar")
         self.click(self.rows[0])
         self.click(self.rows[1], control=True)
-        self.assertIn("2 videos selected", self.labels(toolbar))
+        self.assertIn("2 of 3 videos selected", self.labels(toolbar))
         self.press_selection_action("Delete selected videos")
         self.assertIn("1 video", self.labels(toolbar))
         self.assertEqual(self.visible_file_names(), ["Friend_Clip.mp4"])
-        self.assert_selection_actions()
+        self.assertEqual(self.selection_action_labels(), [])
 
     def test_deleting_every_video_reaches_the_empty_state(self):
         self.press_control_a()
         self.press_selection_action("Delete selected videos")
         self.assertEqual(self.visible_file_names(), [])
         self.assertIn("Add videos", self.labels(self.find("AppWindow::video-list")))
-        self.assert_selection_actions()
-        self.assertIn("0 videos", self.labels(self.find("AppWindow::selection-toolbar")))
+        self.assertEqual(self.selection_action_labels(), [])
+        self.assertIn("No videos yet", self.labels(self.find("AppWindow::selection-toolbar")))
 
     def test_compress_action_starts_only_the_selected_waiting_video(self):
         self.click(self.rows[0])
@@ -639,23 +642,25 @@ class SelectionTests(AppWindowTests):
         self.assertTrue(add.get("accessibleEnabled", True))
         self.assertIn("3 videos", self.labels(toolbar))
 
-    def test_selection_actions_sit_between_the_toolbar_and_videos(self):
+    def test_selection_actions_share_the_toolbar_row(self):
         self.click(self.rows[1])
         toolbar = self.find("AppWindow::selection-toolbar")
         actions = self.find("AppWindow::selection-actions")
         toolbar_bounds = self.call("get_element_properties", elementHandle=toolbar)
         action_bounds = self.call("get_element_properties", elementHandle=actions)
         videos = self.call("get_element_properties", elementHandle=self.find("AppWindow::video-list"))
-        toolbar_bottom = toolbar_bounds["absolutePosition"].get("y", 0) + toolbar_bounds["size"]["height"]
-        self.assertAlmostEqual(action_bounds["absolutePosition"].get("y", 0), toolbar_bottom, delta=0.1)
-        self.assertAlmostEqual(
+        toolbar_top = toolbar_bounds["absolutePosition"].get("y", 0)
+        toolbar_bottom = toolbar_top + toolbar_bounds["size"]["height"]
+        self.assertGreaterEqual(action_bounds["absolutePosition"].get("y", 0), toolbar_top)
+        self.assertLessEqual(
             action_bounds["absolutePosition"].get("y", 0) + action_bounds["size"]["height"],
-            videos["absolutePosition"]["y"], delta=0.1,
+            toolbar_bottom + 0.1,
         )
-        self.assertIn("1 video selected", self.labels(toolbar))
+        self.assertAlmostEqual(videos["absolutePosition"]["y"], toolbar_bottom, delta=0.1)
+        self.assertIn("1 of 3 videos selected", self.labels(toolbar))
         self.assertIn("Clear", self.labels(toolbar))
         panel = self.find("AppWindow::settings-panel")
-        self.assertNotIn("1 video selected", self.labels(panel))
+        self.assertNotIn("1 of 3 videos selected", self.labels(panel))
         self.assertNotIn("Changes apply only to selected videos", self.labels())
         self.click(self.find("AppWindow::clear-touch"))
         self.assert_no_segmented_selection()
@@ -731,10 +736,10 @@ class SelectionTests(AppWindowTests):
     def test_plain_click_and_control_toggle(self):
         self.click(self.rows[0])
         self.assertEqual(self.selected(), [True, False, False])
-        self.assertIn("1 video selected", self.labels())
+        self.assertIn("1 of 3 videos selected", self.labels())
         self.click(self.rows[2], control=True)
         self.assertEqual(self.selected(), [True, False, True])
-        self.assertIn("2 videos selected", self.labels())
+        self.assertIn("2 of 3 videos selected", self.labels())
         self.click(self.rows[0], control=True)
         self.assertEqual(self.selected(), [False, False, True])
         self.click(self.rows[1])
@@ -851,13 +856,14 @@ class SelectionTests(AppWindowTests):
 
     def sample_selection(self, observed_counts):
         labels = self.labels(self.find("AppWindow::selection-toolbar"))
+        total = len(self.rows)
         for count in [1, 2, 3]:
-            label = "1 video selected" if count == 1 else f"{count} videos selected"
+            label = f"{count} of {total} videos selected"
             if label in labels:
                 observed_counts.add(count)
 
     def test_settings_follow_selection_before_box_drag_finishes(self):
-        self.assertNotIn("1 video selected", self.labels())
+        self.assertNotIn("videos selected", self.labels())
         observed_counts = set()
         with ThreadPoolExecutor(max_workers=1) as executor:
             drag = executor.submit(self.box, target_row=self.rows[0])
@@ -868,7 +874,7 @@ class SelectionTests(AppWindowTests):
         self.sample_selection(observed_counts)
         self.assertEqual(observed_counts, {1, 2, 3})
         self.assertEqual(self.selected(), [True, True, True])
-        self.assertIn("3 videos selected", self.labels())
+        self.assertIn("3 of 3 videos selected", self.labels())
 
     def test_shift_box_adds_without_clearing(self):
         self.click(self.rows[0])
@@ -1340,8 +1346,9 @@ class ViewerSelectionStateTests(ViewerTests):
     test_empty_selection_keeps_settings_visible_and_disabled = SelectionTests.test_empty_selection_keeps_settings_visible_and_disabled
     test_video_rows_have_no_action_buttons = SelectionTests.test_video_rows_have_no_action_buttons
     test_clear_is_accessible_and_its_default_action_clears = SelectionTests.test_clear_is_accessible_and_its_default_action_clears
-    test_unselected_toolbar_keeps_selection_actions_disabled = SelectionTests.test_unselected_toolbar_keeps_selection_actions_disabled
+    test_unselected_toolbar_offers_selection_shortcuts = SelectionTests.test_unselected_toolbar_offers_selection_shortcuts
     test_ctrl_a_selects_all_videos_and_plain_a_does_not = SelectionTests.test_ctrl_a_selects_all_videos_and_plain_a_does_not
+    test_select_all_button_selects_every_video = SelectionTests.test_select_all_button_selects_every_video
     test_deleting_every_video_reaches_the_empty_state = SelectionTests.test_deleting_every_video_reaches_the_empty_state
     test_escape_clears_selection_after_settings_take_focus = SelectionTests.test_escape_clears_selection_after_settings_take_focus
     test_mixed_segment_options_announce_mixed_values = SelectionTests.test_mixed_segment_options_announce_mixed_values
@@ -1361,7 +1368,7 @@ class ViewerSelectionStateTests(ViewerTests):
         self.click(self.rows[0])
         self.press_selection_action("Delete selected videos")
         self.assertEqual(self.visible_file_names(), ["Many_Tracks.mp4", "Single_Track.mp4"])
-        self.assert_selection_actions()
+        self.assertEqual(self.selection_action_labels(), [])
 
     def test_compress_action_starts_the_selected_video(self):
         self.click(self.rows[0])
@@ -1607,7 +1614,8 @@ class FooterNarrowTests(FooterResponsiveTests):
     test_last_audio_track_toggle_does_not_resize_the_video_row = FooterTests.assert_last_audio_track_keeps_row_height
 
     def test_selection_actions_stay_on_one_row_at_narrow_width(self):
-        self.assert_selection_actions()
+        self.click(self.rows[0])
+        self.assert_selection_actions("Compress selected videos", "Delete selected videos")
         actions = list(self.selection_actions().values())
         centers = [
             action["absolutePosition"]["y"] + action["size"]["height"] / 2
@@ -1791,7 +1799,7 @@ class AddVideoEntryTests(AddVideoEntryWindow):
     def test_entry_remains_clickable_after_deleting_every_video(self):
         self.press_control_a()
         self.press_selection_action("Delete selected videos")
-        self.assertIn("0 videos", self.labels(self.find("AppWindow::selection-toolbar")))
+        self.assertIn("No videos yet", self.labels(self.find("AppWindow::selection-toolbar")))
         self.assert_entry_opens_chooser()
 
 
@@ -1828,7 +1836,7 @@ class ImportFeedbackTests(ViewerTests):
         self.assertNotIn("not-a-video.mp4: Not a video.", "\n".join(self.labels()))
         after = self.call("get_element_properties", elementHandle=videos)
         self.assertLess(after["absolutePosition"]["y"], before["absolutePosition"]["y"])
-        self.assertIn("0 videos", self.labels(self.find("AppWindow::selection-toolbar")))
+        self.assertIn("No videos yet", self.labels(self.find("AppWindow::selection-toolbar")))
         self.assertIn("Add videos", self.labels(videos))
 
 
@@ -1840,7 +1848,7 @@ class ImportBusyTests(ViewerTests):
         labels = self.labels(self.find("AppWindow::import-feedback"))
         self.assertIn("Checking videos…", labels)
         self.assertNotIn("Dismiss import errors", labels)
-        self.assertIn("0 videos", self.labels(self.find("AppWindow::selection-toolbar")))
+        self.assertIn("No videos yet", self.labels(self.find("AppWindow::selection-toolbar")))
 
 
 class ImportFeedbackNarrowTests(ViewerTests):
