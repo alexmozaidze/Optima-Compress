@@ -102,6 +102,66 @@ fn real_h264_encode_runs_both_passes_and_produces_mp4() {
 }
 
 #[test]
+fn real_av1_encode_runs_both_passes_and_produces_an_av1_file() {
+    let _gst = crate::test_support::lock_gst_tests();
+    gst::init().expect("initialize GStreamer");
+    let available = ["svtav1enc", "rav1enc"]
+        .iter()
+        .any(|name| gst::ElementFactory::find(name).is_some());
+    if !available {
+        eprintln!("skipping the AV1 encode: no svtav1enc or rav1enc plugin is installed");
+        return;
+    }
+
+    let directory = TestDirectory::new("compress-av1");
+    let source = directory.file("source.mkv");
+    write_compression_video_with_two_audio_tracks(&source);
+    let output_directory = directory.file("output");
+    let mut request_options = options("2");
+    request_options.codec = 1;
+    let mut progress = Vec::new();
+    let report = encode(
+        &EncodeRequest {
+            source,
+            options: request_options,
+            audio_stream_indices: vec![0],
+        },
+        &output_directory,
+        &AtomicBool::new(false),
+        &mut |update| progress.push(update),
+    )
+    .expect("two-pass AV1 encode");
+
+    assert!(
+        report.analysis_bytes > 0,
+        "pass 1 must leave a real AV1 analysis output"
+    );
+    assert!(report.output_path.ends_with("source.mp4"));
+    assert_eq!(
+        report.output_bytes,
+        std::fs::metadata(&report.output_path).unwrap().len()
+    );
+    assert_eq!(progress.first().map(|update| update.pass), Some(1));
+    assert!(progress.iter().any(|update| update.pass == 2));
+
+    let bytes = std::fs::read(&report.output_path).expect("read AV1 output");
+    assert!(
+        bytes.windows(4).any(|window| window == b"av01"),
+        "the MP4 must carry an AV1 sample entry"
+    );
+    assert!(
+        !bytes.windows(4).any(|window| window == b"avc1"),
+        "an AV1 output must not contain an H.264 sample entry"
+    );
+
+    let batch = crate::media::inspect_files(vec![report.output_path]).expect("inspect AV1 output");
+    assert_eq!(batch.videos.len(), 1, "{batch:?}");
+    assert_eq!(batch.videos[0].width(), 16);
+    assert_eq!(batch.videos[0].height(), 16);
+    assert_eq!(batch.videos[0].audio_tracks().len(), 1);
+}
+
+#[test]
 fn enabled_audio_stream_identity_selects_the_second_source_track() {
     let _gst = crate::test_support::lock_gst_tests();
     let directory = TestDirectory::new("compress-audio-selection");
