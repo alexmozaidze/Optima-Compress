@@ -16,6 +16,14 @@ only when requested. Media operations use library APIs, never spawned CLI comman
 Exchange inputs and results through explicit data and callback interfaces. Backend code must
 not own UI state, and UI components must not perform encoding work.
 
+## Errors
+
+`color-eyre` is the top-level error type: the binaries return `color_eyre::Result` and call
+`color_eyre::install()` before doing any work. Every other fallible boundary returns a named
+`thiserror` enum whose variants state what failed, carry structured data, and keep a
+`#[source]` when an underlying error exists. `Box<dyn Error>` and `dyn` error payloads are
+banned: a report already carries any error type, so nothing needs erasing.
+
 ## State
 
 Window properties are the single source of truth. Components take `in` / `in-out` properties and

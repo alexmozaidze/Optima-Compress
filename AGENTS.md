@@ -39,6 +39,12 @@ presentation and dismissal must still work in the viewer.
 generated through GStreamer and a display-free Slint testing backend. The UI test binary is
 separate from the product: `test-clips` seeds its sample rows.
 
+Only one test in the crate may drive the Slint event loop. The testing backend installs one
+process-wide platform, so a second `#[test]` that creates a window on another test thread fails
+with "The Slint platform was initialized in another thread". The suites that need a window are
+therefore plain functions called from a single `#[test]`; label each scenario so a failure names
+the behaviour that broke.
+
 UI work is not done until it has been looked at. Four levels, cheapest first:
 
 - `slint-viewer --style cosmic-dark --check ui/app-window.slint` — diagnostics for the markup alone.
@@ -72,10 +78,15 @@ UI work is not done until it has been looked at. Four levels, cheapest first:
 - `src/main.rs` — product binary, wiring only.
 - `src/bin/ui-test-app.rs` — test-only binary behind `test-clips`.
 - `src/test_clips.rs` — sample rows, compiled only for the test binary.
-- `src/drag_drop.rs`, `src/picker.rs`, `src/clipboard.rs` — native I/O boundaries.
-- `src/import.rs`, `src/media.rs`, `src/clip_view.rs`, `src/feedback.rs` — discovery, clip rows, and feedback.
-- `src/compress/` — GStreamer planning, pipeline, files, and the encode API.
-- `src/compression/` — UI-thread job registry, worker protocol, and model updates.
+- `src/drag_drop.rs`, `src/picker/`, `src/clipboard.rs` — native I/O boundaries. `picker/portal.rs` is
+  the Linux XDG portal, `picker/native.rs` the Windows/macOS dialog.
+- `src/import/`, `src/media/`, `src/clip_view.rs`, `src/feedback.rs` — discovery, clip rows, and feedback.
+- `src/compress/` — the encode API (`mod.rs`), job preparation (`job.rs`), the error taxonomy
+  (`error.rs`), option planning (`plan/`), output files (`files.rs`), and the GStreamer pipeline
+  (`pipeline/`).
+- `src/compression/` — UI-thread job registry (`jobs.rs`), selection actions (`selection.rs`), the
+  source-to-row rule (`rows.rs`), worker protocol, and model updates.
+- `src/<module>/tests/` — a suite with more than a handful of tests, declared from its module.
 - `build.rs` — compiles the UI markup.
 
 ## License
