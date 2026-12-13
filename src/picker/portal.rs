@@ -1,6 +1,9 @@
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::Duration;
 
-#[cfg(target_os = "linux")]
 use slint::ComponentHandle;
 
 use crate::AppWindow;
@@ -9,9 +12,10 @@ use crate::import::Importer;
 
 const VIDEO_EXTENSIONS: [&str; 6] = ["mp4", "mkv", "mov", "avi", "webm", "m4v"];
 
-#[cfg(target_os = "linux")]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum PickerError {
+    #[error("Cannot open file chooser: {0}")]
+    Spawn(#[source] std::io::Error),
     #[error("Cannot open the file chooser: {0}")]
     Open(#[source] ashpd::Error),
     #[error("The file chooser failed: {0}")]
@@ -22,22 +26,16 @@ pub(crate) enum PickerError {
     Closed,
 }
 
-#[cfg(target_os = "linux")]
 pub(crate) type PickerResult = Result<Option<Vec<PathBuf>>, PickerError>;
 
-#[cfg(target_os = "linux")]
-type PickerReceiver =
-    std::rc::Rc<std::cell::RefCell<Option<std::sync::mpsc::Receiver<PickerResult>>>>;
+pub(crate) type PickerReceiver = std::cell::RefCell<Option<Receiver<PickerResult>>>;
 
-#[cfg(target_os = "linux")]
 pub(crate) fn poll_picker(
     ui: &AppWindow,
     importer: &Importer,
-    picker_receiver: &std::cell::RefCell<Option<std::sync::mpsc::Receiver<PickerResult>>>,
+    picker_receiver: &PickerReceiver,
     timer: &slint::Timer,
 ) {
-    use std::sync::mpsc::TryRecvError;
-
     let result = match picker_receiver
         .borrow()
         .as_ref()
@@ -56,7 +54,6 @@ pub(crate) fn poll_picker(
     }
 }
 
-#[cfg(target_os = "linux")]
 fn classify_picker_error(error: ashpd::Error) -> Result<(), PickerError> {
     match error {
         ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled) => Ok(()),
@@ -64,11 +61,8 @@ fn classify_picker_error(error: ashpd::Error) -> Result<(), PickerError> {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn local_picker_paths(files: Vec<Option<PathBuf>>) -> Result<Option<Vec<PathBuf>>, PickerError> {
-    if files.is_empty() {
-        return Ok(None);
-    }
+    if files.is_empty() { return Ok(None); }
     let files = files
         .into_iter()
         .map(|path| path.ok_or(PickerError::NotLocal))
@@ -76,7 +70,6 @@ fn local_picker_paths(files: Vec<Option<PathBuf>>) -> Result<Option<Vec<PathBuf>
     Ok(Some(files))
 }
 
-#[cfg(target_os = "linux")]
 fn pick_files_via_portal() -> PickerResult {
     use ashpd::desktop::file_chooser::{FileFilter, OpenFileRequest};
 
@@ -109,31 +102,25 @@ fn pick_files_via_portal() -> PickerResult {
     local_picker_paths(files)
 }
 
-#[cfg(target_os = "linux")]
-fn spawn_picker() -> std::io::Result<std::sync::mpsc::Receiver<PickerResult>> {
-    use std::sync::mpsc;
-
+fn spawn_picker() -> Result<Receiver<PickerResult>, PickerError> {
     let (sender, receiver) = mpsc::channel();
     // NOTE: the portal dialog lives in another process, so a worker thread can block on it.
     std::thread::Builder::new()
         .name("video-picker".into())
         .spawn(move || {
             let _ = sender.send(pick_files_via_portal());
-        })?;
+        })
+        .map_err(PickerError::Spawn)?;
     Ok(receiver)
 }
 
-#[cfg(target_os = "linux")]
 fn start_picker_polling(
     ui: &AppWindow,
     importer: &Importer,
-    picker_receiver: PickerReceiver,
-    timer: std::rc::Rc<slint::Timer>,
+    picker_receiver: Rc<PickerReceiver>,
+    timer: Rc<slint::Timer>,
 ) {
-    use std::time::Duration;
-
     let poll_importer = importer.clone();
-    let poll_receiver = picker_receiver;
     let poll_timer = timer.clone();
     let poll_handle = ui.as_weak();
     timer.start(
@@ -141,38 +128,32 @@ fn start_picker_polling(
         Duration::from_millis(100),
         move || {
             if let Some(ui) = poll_handle.upgrade() {
-                poll_picker(&ui, &poll_importer, &poll_receiver, &poll_timer);
+                poll_picker(&ui, &poll_importer, &picker_receiver, &poll_timer);
             }
         },
     );
 }
 
-#[cfg(target_os = "linux")]
 pub(crate) fn connect_with_opener(
     ui: &AppWindow,
     importer: &Importer,
-    mut open_picker: impl FnMut() -> std::io::Result<std::sync::mpsc::Receiver<PickerResult>> + 'static,
+    mut open_picker: impl FnMut() -> Result<Receiver<PickerResult>, PickerError> + 'static,
 ) {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    let picker_receiver: PickerReceiver = Rc::new(RefCell::new(None));
+    let picker_receiver: Rc<PickerReceiver> = Rc::new(RefCell::new(None));
     let timer = Rc::new(slint::Timer::default());
     let click_importer = importer.clone();
     let click_receiver = picker_receiver.clone();
     let click_timer = timer.clone();
     let click_handle = ui.as_weak();
     ui.on_add_videos_requested(move || {
-        if click_receiver.borrow().is_some() {
-            return;
-        }
+        if click_receiver.borrow().is_some() { return; }
         let Some(ui) = click_handle.upgrade() else {
             return;
         };
         let receiver = match open_picker() {
             Ok(receiver) => receiver,
             Err(error) => {
-                append_feedback_message(&ui, format!("Cannot open file chooser: {error}"));
+                append_feedback_message(&ui, error.to_string());
                 return;
             }
         };
@@ -186,41 +167,25 @@ pub(crate) fn connect_with_opener(
     });
 }
 
-#[cfg(target_os = "linux")]
 pub(crate) fn connect(ui: &AppWindow, importer: &Importer) {
     connect_with_opener(ui, importer, spawn_picker);
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn connect(ui: &AppWindow, importer: &Importer) {
-    // NOTE: the native dialogs on Windows and macOS must run on the main thread.
-    let picker_importer = importer.clone();
-    ui.on_add_videos_requested(move || {
-        let files = rfd::FileDialog::new()
-            .add_filter("Videos", &VIDEO_EXTENSIONS)
-            .add_filter("All files", &["*"])
-            .pick_files()
-            .unwrap_or_default();
-        picker_importer.import_files(files);
-    });
-}
-
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn portal_cancellation_is_not_a_failure() {
-        assert!(
-            classify_picker_error(ashpd::Error::Response(
-                ashpd::desktop::ResponseError::Cancelled
-            ))
-            .is_ok()
-        );
-        assert!(
-            classify_picker_error(ashpd::Error::Response(ashpd::desktop::ResponseError::Other))
-                .is_err()
-        );
+        let cancelled = classify_picker_error(ashpd::Error::Response(
+            ashpd::desktop::ResponseError::Cancelled,
+        ));
+        assert!(cancelled.is_ok());
+
+        let other = classify_picker_error(ashpd::Error::Response(
+            ashpd::desktop::ResponseError::Other,
+        ));
+        assert!(other.is_err());
     }
 
     #[test]

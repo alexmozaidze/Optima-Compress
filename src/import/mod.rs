@@ -14,8 +14,7 @@ use crate::media::{ImportBatch, InspectError, VideoFile};
 #[derive(Clone)]
 pub(crate) struct Importer {
     sender: Sender<Vec<PathBuf>>,
-    // NOTE: the worker builds the delivery closure, so the counter must cross threads
-    // even though only the UI thread mutates it.
+    // NOTE: the worker decrements the counter when delivery fails, so it must cross threads.
     pending_batches: Arc<AtomicUsize>,
     ui: slint::Weak<AppWindow>,
 }
@@ -25,10 +24,11 @@ impl Importer {
         let (sender, receiver) = mpsc::channel();
         let pending_batches = Arc::new(AtomicUsize::new(0));
         let worker_pending = pending_batches.clone();
-        let handle = ui.as_weak();
+        let worker_ui = ui.as_weak();
+        // NOTE: the worker's JoinHandle is dropped; the process exits with the window.
         std::thread::Builder::new()
             .name("video-discovery".into())
-            .spawn(move || run_imports(receiver, handle, worker_pending))?;
+            .spawn(move || run_imports(receiver, worker_ui, worker_pending))?;
         Ok(Self {
             sender,
             pending_batches,
@@ -37,9 +37,7 @@ impl Importer {
     }
 
     pub(crate) fn import_files(&self, files: Vec<PathBuf>) {
-        if files.is_empty() {
-            return;
-        }
+        if files.is_empty() { return; }
         let Some(ui) = self.ui.upgrade() else { return };
         if self.pending_batches.fetch_add(1, Ordering::Relaxed) == 0 {
             ui.set_import_message(SharedString::default());
@@ -67,6 +65,8 @@ fn run_imports(
             ui.set_importing(remaining > 0);
         });
         if let Err(error) = delivered {
+            // NOTE: the window is gone, so only the counter still needs to come back down.
+            pending_batches.fetch_sub(1, Ordering::Relaxed);
             eprintln!("Cannot deliver video discovery results: {error}");
             break;
         }
@@ -90,9 +90,7 @@ fn complete_import(ui: &AppWindow, result: Result<ImportBatch, InspectError>) {
 }
 
 fn append_clips(ui: &AppWindow, files: &[VideoFile]) {
-    if files.is_empty() {
-        return;
-    }
+    if files.is_empty() { return; }
     let options = ui.get_default_options();
     let new_clips: Vec<ClipData> = files
         .iter()
@@ -103,8 +101,11 @@ fn append_clips(ui: &AppWindow, files: &[VideoFile]) {
         model.extend(new_clips);
         return;
     }
-    // NOTE: an unset array property is ModelRc(None), so the first import has no VecModel to extend.
+    // NOTE: an unset array property is ModelRc(None), so the first import has nothing to extend.
     let mut all_clips: Vec<ClipData> = clips.iter().collect();
     all_clips.extend(new_clips);
     ui.set_clips(ModelRc::new(VecModel::from(all_clips)));
 }
+
+#[cfg(test)]
+mod tests;

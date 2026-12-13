@@ -26,15 +26,15 @@ pub(crate) enum DropAction {
 thread_local! {
     static WAYLAND_DROP: std::cell::RefCell<Option<(limn_dnd::FileDnd, slint::Weak<AppWindow>, Importer)>> =
         const { std::cell::RefCell::new(None) };
+    // NOTE: a second attach would register a second worker, so only the first event attempts one.
     static WAYLAND_DROP_TRIED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(target_os = "linux")]
 fn attach_wayland_drop(window: &slint::Window, ui: &AppWindow, importer: &Importer) {
     let already_tried = WAYLAND_DROP_TRIED.with(|tried| tried.replace(true));
-    if already_tried {
-        return;
-    }
+    if already_tried { return; }
+
     let attached = window.with_winit_window(|winit_window| {
         limn_dnd::FileDnd::attach(winit_window, || {
             let _ = slint::invoke_from_event_loop(poll_wayland_drop);
@@ -48,16 +48,9 @@ fn attach_wayland_drop(window: &slint::Window, ui: &AppWindow, importer: &Import
 
 #[cfg(target_os = "linux")]
 fn poll_wayland_drop() {
-    let events = WAYLAND_DROP.with_borrow(|state| {
-        state
-            .as_ref()
-            .map(|(file_dnd, _, _)| file_dnd.poll())
-            .unwrap_or_default()
-    });
-    let Some((ui, importer)) = WAYLAND_DROP.with_borrow(|state| {
-        state
-            .as_ref()
-            .and_then(|(_, ui, importer)| ui.upgrade().map(|ui| (ui, importer.clone())))
+    let Some((events, ui, importer)) = WAYLAND_DROP.with_borrow(|state| {
+        let (file_dnd, ui, importer) = state.as_ref()?;
+        Some((file_dnd.poll(), ui.upgrade()?, importer.clone()))
     }) else {
         return;
     };
@@ -126,13 +119,25 @@ pub(crate) fn connect(ui: &AppWindow, importer: &Importer) {
 
 #[cfg(target_os = "linux")]
 pub(crate) fn detach_wayland_drop() {
-    // NOTE: the worker must be joined while the window's surface is still alive; the thread-local
-    // would otherwise only be dropped after the window.
+    // NOTE: the worker must join while the window's surface is alive, before the window drops.
     WAYLAND_DROP.with_borrow_mut(|state| state.take());
 }
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn detach_wayland_drop() {}
+
+pub(crate) struct DropGuard;
+
+impl Drop for DropGuard {
+    fn drop(&mut self) {
+        detach_wayland_drop();
+    }
+}
+
+// NOTE: src/lib.rs holds this guard so detach runs before the window's surface dies.
+pub(crate) fn guard() -> DropGuard {
+    DropGuard
+}
 
 #[cfg(test)]
 mod tests {

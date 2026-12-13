@@ -19,21 +19,15 @@ pub(crate) fn copy_output_path(
     if path.is_empty() {
         return Err(ClipboardError::EmptyPath);
     }
-    if clipboard.is_none() {
-        match arboard::Clipboard::new() {
-            Ok(opened) => *clipboard = Some(opened),
-            Err(error) => return Err(ClipboardError::Open(error)),
-        }
-    }
-    let clipboard = clipboard.as_mut().expect("clipboard opened above");
-    clipboard
-        .set_text(path)
-        .map_err(ClipboardError::Copy)
+    let clipboard = match clipboard {
+        Some(clipboard) => clipboard,
+        None => clipboard.insert(arboard::Clipboard::new().map_err(ClipboardError::Open)?),
+    };
+    clipboard.set_text(path).map_err(ClipboardError::Copy)
 }
 
 pub(crate) fn connect(ui: &AppWindow) {
-    // NOTE: keep one handle: on X11 dropping the last handle destroys its selection window and
-    // relies on a clipboard manager; on Wayland a detached server owns the offer.
+    // NOTE: one handle lives for the app: X11 owns the selection through it, Wayland lets a server own the offer.
     let mut clipboard: Option<arboard::Clipboard> = None;
     let handle = ui.as_weak();
     ui.on_copy_requested(move |path| {
