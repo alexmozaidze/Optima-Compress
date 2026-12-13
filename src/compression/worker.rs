@@ -7,6 +7,8 @@ use crate::compress::{EncodeError, EncodeProgress, EncodeRequest, encode};
 
 use super::updates::{JobUpdate, UpdateKind};
 
+const PROGRESS_REPORT_STEP: f32 = 0.01;
+
 #[derive(Debug)]
 pub(super) struct JobControl {
     pub(super) cancel: AtomicBool,
@@ -38,8 +40,10 @@ pub(super) fn run_worker(
     updates: Sender<JobUpdate>,
     output_directory: PathBuf,
 ) {
+    // NOTE: the loop ends when every sender is gone, which happens only while the process exits.
     for command in receiver {
         match command {
+            // TODO: catch the encode unwind and send a failure update, or a panicked job stays stuck.
             Command::Start(job) => run_job(job, &updates, &output_directory),
             Command::Shutdown => break,
         }
@@ -59,7 +63,7 @@ fn run_job(job: StartJob, updates: &Sender<JobUpdate>, output_directory: &Path) 
             kind: UpdateKind::Started,
         },
     ) {
-        cancel_job(&job.control);
+        cancel_discarding_output(&job.control);
         return;
     }
     let mut last_progress = -1.0_f32;
@@ -68,29 +72,35 @@ fn run_job(job: StartJob, updates: &Sender<JobUpdate>, output_directory: &Path) 
         output_directory,
         &job.control.cancel,
         &mut |progress: EncodeProgress| {
-            if progress.fraction > last_progress + 0.01 {
-                last_progress = progress.fraction;
-                if !send_update(
-                    updates,
-                    JobUpdate {
-                        id: job.id,
-                        source: job.request.source.clone(),
-                        kind: UpdateKind::Progress(progress.fraction),
-                    },
-                ) {
-                    job.control.cancel.store(true, Ordering::Relaxed);
-                }
+            let is_report_due = progress.fraction > last_progress + PROGRESS_REPORT_STEP;
+            if !is_report_due {
+                return;
+            }
+            last_progress = progress.fraction;
+            let is_sent = send_update(
+                updates,
+                JobUpdate {
+                    id: job.id,
+                    source: job.request.source.clone(),
+                    kind: UpdateKind::Progress(progress.fraction),
+                },
+            );
+            if !is_sent {
+                job.control.cancel.store(true, Ordering::Relaxed);
             }
         },
     );
     let kind = match result {
+        Err(EncodeError::Cancelled) => UpdateKind::Cancelled,
+        Err(error) => UpdateKind::Failed(error),
         Ok(report) => {
             let mut completed_output = job
                 .control
                 .completed_output
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            if job.control.cancel.load(Ordering::Relaxed) {
+            let is_cancelled = job.control.cancel.load(Ordering::Relaxed);
+            if is_cancelled {
                 drop(completed_output);
                 let _ = std::fs::remove_file(&report.output_path);
                 UpdateKind::Cancelled
@@ -99,8 +109,6 @@ fn run_job(job: StartJob, updates: &Sender<JobUpdate>, output_directory: &Path) 
                 UpdateKind::Finished(report.output_path)
             }
         }
-        Err(EncodeError::Cancelled) => UpdateKind::Cancelled,
-        Err(error) => UpdateKind::Failed(error.to_string()),
     };
     let _ = send_update(
         updates,
@@ -112,17 +120,20 @@ fn run_job(job: StartJob, updates: &Sender<JobUpdate>, output_directory: &Path) 
     );
 }
 
-pub(super) fn stop_job(control: &JobControl) {
+pub(super) fn cancel_keeping_output(control: &JobControl) {
     control.cancel.store(true, Ordering::Relaxed);
 }
 
-pub(super) fn cancel_job(control: &JobControl) {
+pub(super) fn cancel_discarding_output(control: &JobControl) {
     control.cancel.store(true, Ordering::Relaxed);
-    let mut completed_output = control
-        .completed_output
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    if let Some(path) = completed_output.take() {
+    let completed_output = {
+        let mut guard = control
+            .completed_output
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        guard.take()
+    };
+    if let Some(path) = completed_output {
         let _ = std::fs::remove_file(path);
     }
 }

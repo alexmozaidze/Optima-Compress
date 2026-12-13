@@ -1,7 +1,8 @@
 use std::path::Path;
 
-use slint::{Model, ModelRc, SharedString, VecModel};
+use slint::{Model, SharedString, VecModel};
 
+use super::rows::{ActiveRow, SourceRows, active_row};
 use crate::{AppWindow, ClipData, ClipState};
 
 #[derive(Debug, thiserror::Error)]
@@ -41,25 +42,16 @@ pub(super) fn waiting_after_stop(clip: &mut ClipData) {
     clip.output_path = SharedString::default();
 }
 
-pub(super) fn update_clip_rows(
-    ui: &AppWindow,
-    source: &Path,
-    mut update: impl FnMut(&mut ClipData),
-) -> bool {
-    update_clip_rows_with_index(ui, source, move |_, clip| update(clip))
-}
-
 pub(super) fn start_job_rows(ui: &AppWindow, source: &Path, occurrence: usize) -> bool {
     let Some(row) = job_row(ui, source, occurrence) else {
         return false;
     };
     update_clip_rows_with_index(ui, source, |index, clip| {
-        if index == row {
-            if matches!(clip.state, ClipState::Waiting | ClipState::Compressing) {
-                clip.state = ClipState::Compressing;
-                clip.progress = 0.0;
-            }
-        } else if clip.state == ClipState::Compressing {
+        let is_job_row = index == row;
+        if is_job_row && matches!(clip.state, ClipState::Waiting | ClipState::Compressing) {
+            clip.state = ClipState::Compressing;
+            clip.progress = 0.0;
+        } else if !is_job_row && clip.state == ClipState::Compressing {
             waiting_after_stop(clip);
         }
     })
@@ -106,52 +98,16 @@ fn finish_clip(clip: &mut ClipData, output_path: &Path) {
 }
 
 pub(super) fn job_row(ui: &AppWindow, source: &Path, occurrence: usize) -> Option<usize> {
-    compressing_row(ui, source)
-        .or_else(|| resolve_row(ui, source, occurrence))
-        .or_else(|| resolve_row(ui, source, 0))
-}
-
-// NOTE: None means several rows look active; the stored occurrence decides.
-fn compressing_row(ui: &AppWindow, source: &Path) -> Option<usize> {
-    let source_text = source.to_string_lossy();
-    let clips = ui.get_clips();
-    let mut found = None;
-    for index in 0..clips.row_count() {
-        let Some(clip) = clips.row_data(index) else {
-            continue;
-        };
-        if clip.source_path.as_str() != source_text || clip.state != ClipState::Compressing {
-            continue;
-        }
-        if found.is_some() {
-            return None;
-        }
-        found = Some(index);
+    let rows = SourceRows::collect(ui);
+    match active_row(ui, &rows, source) {
+        ActiveRow::Unique(row) => Some(row),
+        ActiveRow::Ambiguous => rows.row(source, occurrence),
+        ActiveRow::Missing => rows.row(source, occurrence).or_else(|| rows.row(source, 0)),
     }
-    found
-}
-
-pub(super) fn resolve_row(ui: &AppWindow, source: &Path, occurrence: usize) -> Option<usize> {
-    let source_text = source.to_string_lossy();
-    let clips = ui.get_clips();
-    let mut seen = 0;
-    for index in 0..clips.row_count() {
-        let Some(clip) = clips.row_data(index) else {
-            continue;
-        };
-        if clip.source_path.as_str() != source_text {
-            continue;
-        }
-        if seen == occurrence {
-            return Some(index);
-        }
-        seen += 1;
-    }
-    None
 }
 
 pub(super) fn reset_compressing_rows(ui: &AppWindow, source: &Path) -> bool {
-    update_clip_rows(ui, source, |clip| {
+    update_clip_rows_with_index(ui, source, |_, clip| {
         if clip.state == ClipState::Compressing {
             waiting_after_stop(clip);
         }
@@ -163,41 +119,22 @@ pub(super) fn update_clip_rows_with_index(
     source: &Path,
     mut update: impl FnMut(usize, &mut ClipData),
 ) -> bool {
-    let source_text = source.to_string_lossy();
     let clips = ui.get_clips();
+    // NOTE: every producer sets a VecModel, so a foreign model would silently drop row updates.
     let Some(model) = clips.as_any().downcast_ref::<VecModel<ClipData>>() else {
-        let mut all_clips = clips.iter().collect::<Vec<_>>();
-        let changed = update_rows(&mut all_clips, &source_text, &mut update);
-        if changed {
-            ui.set_clips(ModelRc::new(VecModel::from(all_clips)));
-        }
-        return changed;
+        return false;
     };
+    let rows = SourceRows::collect(ui);
     let mut changed = false;
-    for index in 0..model.row_count() {
-        let Some(mut clip) = model.row_data(index) else {
+    for index in rows.rows(source) {
+        let Some(mut clip) = model.row_data(*index) else {
             continue;
         };
-        if clip.source_path.as_str() != source_text || !update_row(index, &mut clip, &mut update) {
+        if !update_row(*index, &mut clip, &mut update) {
             continue;
         }
-        model.set_row_data(index, clip);
+        model.set_row_data(*index, clip);
         changed = true;
-    }
-    changed
-}
-
-fn update_rows(
-    clips: &mut [ClipData],
-    source: &str,
-    update: &mut impl FnMut(usize, &mut ClipData),
-) -> bool {
-    let mut changed = false;
-    for (index, clip) in clips.iter_mut().enumerate() {
-        if clip.source_path.as_str() != source {
-            continue;
-        }
-        changed |= update_row(index, clip, update);
     }
     changed
 }
@@ -207,12 +144,7 @@ fn update_row(
     clip: &mut ClipData,
     update: &mut impl FnMut(usize, &mut ClipData),
 ) -> bool {
-    let previous_state = clip.state;
-    let previous_progress = clip.progress;
-    let previous_output = clip.output_path.clone();
-    // NOTE: extend this comparison when a job update starts writing another field.
+    let previous = clip.clone();
     update(index, clip);
-    clip.state != previous_state
-        || clip.progress != previous_progress
-        || clip.output_path != previous_output
+    *clip != previous
 }
