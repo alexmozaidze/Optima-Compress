@@ -2,23 +2,33 @@ use slint::{ComponentHandle, SharedString};
 
 use crate::AppWindow;
 
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ClipboardError {
+    #[error("This clip has no output path to copy.")]
+    EmptyPath,
+    #[error("Cannot open the clipboard: {0}")]
+    Open(#[source] arboard::Error),
+    #[error("Cannot copy the output path: {0}")]
+    Copy(#[source] arboard::Error),
+}
+
 pub(crate) fn copy_output_path(
     clipboard: &mut Option<arboard::Clipboard>,
     path: &str,
-) -> Result<(), String> {
+) -> Result<(), ClipboardError> {
     if path.is_empty() {
-        return Err("This clip has no output path to copy.".into());
+        return Err(ClipboardError::EmptyPath);
     }
     if clipboard.is_none() {
         match arboard::Clipboard::new() {
             Ok(opened) => *clipboard = Some(opened),
-            Err(error) => return Err(format!("Cannot open the clipboard: {error}")),
+            Err(error) => return Err(ClipboardError::Open(error)),
         }
     }
     let clipboard = clipboard.as_mut().expect("clipboard opened above");
     clipboard
         .set_text(path)
-        .map_err(|error| format!("Cannot copy the output path: {error}"))
+        .map_err(ClipboardError::Copy)
 }
 
 pub(crate) fn connect(ui: &AppWindow) {
@@ -33,7 +43,7 @@ pub(crate) fn connect(ui: &AppWindow) {
         };
         match result {
             Ok(()) => ui.set_clipboard_message(SharedString::default()),
-            Err(message) => ui.set_clipboard_message(message.into()),
+            Err(error) => ui.set_clipboard_message(error.to_string().into()),
         }
     });
 }
@@ -46,7 +56,7 @@ mod tests {
     fn copying_an_empty_output_path_fails_without_opening_the_clipboard() {
         let mut clipboard = None;
         let error = copy_output_path(&mut clipboard, "").expect_err("empty path must fail");
-        assert_eq!(error, "This clip has no output path to copy.");
+        assert_eq!(error.to_string(), "This clip has no output path to copy.");
         assert!(clipboard.is_none());
     }
 

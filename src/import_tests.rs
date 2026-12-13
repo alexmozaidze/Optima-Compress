@@ -9,7 +9,7 @@ use crate::clip_view::size_label;
 use crate::drag_drop::{DropAction, apply_drop_action, connect, handle_drop_event};
 use crate::import::Importer;
 #[cfg(target_os = "linux")]
-use crate::picker::{connect_with_opener, poll_picker};
+use crate::picker::{PickerError, connect_with_opener, poll_picker};
 use crate::test_support::{TestDirectory, write_video, write_video_with_two_audio_tracks};
 use slint::{Model, ModelRc, VecModel};
 use std::rc::Rc;
@@ -171,16 +171,16 @@ fn picker_results_recover_from_disconnection_and_import_selected_files(
         std::time::Duration::from_millis(100),
         || {},
     );
+    let failure = PickerError::Failed(ashpd::Error::NoResponse);
+    let expected_message =
+        format!("Previous rejection.\nFile chooser closed unexpectedly.\n{failure}");
     sender
-        .send(Err("Portal unavailable.".into()))
+        .send(Err(failure))
         .expect("deliver chooser failure");
     poll_picker(ui, importer, &pending, &timer);
     assert!(pending.borrow().is_none());
     assert!(!timer.running());
-    assert_eq!(
-        ui.get_import_message(),
-        "Previous rejection.\nFile chooser closed unexpectedly.\nPortal unavailable."
-    );
+    assert_eq!(ui.get_import_message(), expected_message);
 
     let initial_clip_count = ui.get_clips().row_count();
     let (sender, receiver) = mpsc::channel();

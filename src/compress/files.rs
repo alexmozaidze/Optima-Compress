@@ -20,9 +20,7 @@ pub(super) struct JobFiles {
 
 impl JobFiles {
     pub(super) fn new(output_directory: &Path, source: &Path) -> Result<Self, EncodeError> {
-        std::fs::create_dir_all(output_directory).map_err(|error| {
-            EncodeError::Io(format!("Cannot create the output directory: {error}"))
-        })?;
+        std::fs::create_dir_all(output_directory).map_err(EncodeError::OutputDirectory)?;
         let directory = create_job_directory(output_directory)?;
         let stem = source
             .file_stem()
@@ -65,7 +63,7 @@ impl JobFiles {
 
     pub(super) fn finalize(mut self) -> Result<(PathBuf, u64), EncodeError> {
         let output_bytes = std::fs::metadata(&self.temporary_output)
-            .map_err(|error| EncodeError::Io(format!("Cannot read the compressed video: {error}")))?
+            .map_err(EncodeError::ReadOutput)?
             .len();
         for attempt in 1.. {
             let destination = match attempt {
@@ -82,11 +80,11 @@ impl JobFiles {
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(error) => {
                     self.keep_directory = true;
-                    return Err(EncodeError::Io(format!(
-                        "Cannot finalize the compressed video at {}: {error}. The encoded file is at {}.",
-                        destination.display(),
-                        self.temporary_output.display()
-                    )));
+                    return Err(EncodeError::Finalize {
+                        destination,
+                        temporary: self.temporary_output.clone(),
+                        source: error,
+                    });
                 }
             }
         }
@@ -103,9 +101,7 @@ fn create_job_directory(output_directory: &Path) -> Result<PathBuf, EncodeError>
             Ok(()) => return Ok(candidate),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => {
-                return Err(EncodeError::Io(format!(
-                    "Cannot create a temporary compression directory: {error}"
-                )));
+                return Err(EncodeError::TemporaryDirectory(error));
             }
         }
     }
@@ -147,9 +143,7 @@ pub(crate) fn default_output_directory() -> Result<PathBuf, EncodeError> {
     } else {
         std::env::var_os("HOME")
     }
-    .ok_or_else(|| {
-        EncodeError::Io("Cannot find the home directory for compressed videos.".into())
-    })?;
+    .ok_or(EncodeError::MissingHomeDirectory)?;
     Ok(PathBuf::from(home).join("Videos").join("Compressed"))
 }
 

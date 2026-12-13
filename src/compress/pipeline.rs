@@ -48,7 +48,7 @@ fn pass_number(output: PassOutput) -> u8 {
 
 #[derive(Default)]
 struct SignalState {
-    setup_error: Mutex<Option<String>>,
+    setup_error: Mutex<Option<EncodeError>>,
     video_linked: AtomicBool,
     audio_linked: AtomicUsize,
     audio_ordinal: AtomicUsize,
@@ -463,18 +463,18 @@ fn link_discard_pad(pad: &gst::Pad, pipeline: &gst::Pipeline) -> Result<(), Enco
     link_decode_pad(pad, &sink)
 }
 
-fn setup_failure(state: &SignalState) -> Option<String> {
+fn setup_failure(state: &SignalState) -> Option<EncodeError> {
     state
         .setup_error
         .lock()
         .unwrap_or_else(|error| error.into_inner())
-        .clone()
+        .take()
 }
 
-fn record_setup_error(error: &Mutex<Option<String>>, failure: EncodeError) {
+fn record_setup_error(error: &Mutex<Option<EncodeError>>, failure: EncodeError) {
     let mut guard = error.lock().unwrap_or_else(|error| error.into_inner());
     if guard.is_none() {
-        *guard = Some(failure.to_string());
+        *guard = Some(failure);
     }
 }
 
@@ -492,7 +492,7 @@ fn wait_for_pass(
             return Err(EncodeError::Cancelled);
         }
         if let Some(error) = setup_failure(&signals.state) {
-            return Err(EncodeError::Pipeline(error));
+            return Err(error);
         }
         if let Some(message) = bus.timed_pop_filtered(
             gst::ClockTime::from_nseconds(100_000_000),
@@ -502,7 +502,7 @@ fn wait_for_pass(
                 gst::MessageView::Eos(_) => break,
                 gst::MessageView::Error(error) => {
                     return Err(EncodeError::Pipeline(format!(
-                        "Compression pass {pass} failed: {} ({:?})",
+                        "Pass {pass} failed: {} ({:?})",
                         error.error(),
                         error.debug()
                     )));
@@ -528,7 +528,7 @@ fn wait_for_pass(
         return Err(EncodeError::Cancelled);
     }
     if let Some(error) = setup_failure(&signals.state) {
-        return Err(EncodeError::Pipeline(error));
+        return Err(error);
     }
     if !signals.state.video_linked.load(Ordering::Relaxed) {
         return Err(EncodeError::Media(
@@ -546,12 +546,12 @@ fn wait_for_pass(
 fn path_to_location(path: &Path) -> Result<String, EncodeError> {
     path.to_str()
         .map(str::to_owned)
-        .ok_or_else(|| EncodeError::Io("The compression path is not valid UTF-8.".into()))
+        .ok_or(EncodeError::NonUtf8Path)
 }
 
 fn make_element(name: &str) -> Result<gst::Element, EncodeError> {
     let factory = gst::ElementFactory::find(name)
-        .ok_or_else(|| EncodeError::MissingPlugin(format!("Missing GStreamer plugin: {name}.")))?;
+        .ok_or_else(|| EncodeError::MissingPlugin(name.to_owned()))?;
     factory
         .create()
         .build()

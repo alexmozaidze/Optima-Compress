@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -15,30 +14,41 @@ mod plan;
 pub(crate) use files::default_output_directory;
 use pipeline::{PassOutput, PassSpec, SelectedAudio, StreamSelection, run_pass};
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(crate) enum EncodeError {
+    #[error("Compression was cancelled.")]
     Cancelled,
+    #[error("Invalid compression options: {0}")]
     InvalidOptions(String),
+    #[error("Compression requires the GStreamer {0} plugin.")]
     MissingPlugin(String),
+    #[error("AV1 compression requires the GStreamer svtav1enc or rav1enc encoder plugin.")]
+    MissingAv1Encoder,
+    #[error("Unusable source video: {0}")]
     Media(String),
+    #[error("Compression failed: {0}")]
     Pipeline(String),
-    Io(String),
+    #[error("Cannot create the output directory: {0}")]
+    OutputDirectory(#[source] std::io::Error),
+    #[error("Cannot create a temporary compression directory: {0}")]
+    TemporaryDirectory(#[source] std::io::Error),
+    #[error("Cannot read the compressed video: {0}")]
+    ReadOutput(#[source] std::io::Error),
+    #[error(
+        "Cannot finalize the compressed video at {destination}: {source}. \
+         The encoded file is at {temporary}."
+    )]
+    Finalize {
+        destination: PathBuf,
+        temporary: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("The compression path is not valid UTF-8.")]
+    NonUtf8Path,
+    #[error("Cannot find the home directory for compressed videos.")]
+    MissingHomeDirectory,
 }
-
-impl fmt::Display for EncodeError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Cancelled => formatter.write_str("Compression was cancelled."),
-            Self::InvalidOptions(message)
-            | Self::MissingPlugin(message)
-            | Self::Media(message)
-            | Self::Pipeline(message)
-            | Self::Io(message) => formatter.write_str(message),
-        }
-    }
-}
-
-impl std::error::Error for EncodeError {}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct EncodeProgress {
@@ -243,16 +253,14 @@ fn require_elements(names: &[&str]) -> Result<(), EncodeError> {
         .iter()
         .find(|name| gst::ElementFactory::find(name).is_none())
     {
-        return Err(EncodeError::MissingPlugin(format!(
-            "Compression requires the GStreamer {name} plugin."
-        )));
+        return Err(EncodeError::MissingPlugin(name.to_string()));
     }
     Ok(())
 }
 
 fn probe_source(request: &EncodeRequest) -> Result<VideoFile, EncodeError> {
-    let batch =
-        crate::media::inspect_files(vec![request.source.clone()]).map_err(EncodeError::Media)?;
+    let batch = crate::media::inspect_files(vec![request.source.clone()])
+        .map_err(|error| EncodeError::Media(error.to_string()))?;
     if let Some(rejection) = batch.rejected.first() {
         return Err(EncodeError::Media(rejection.error.to_string()));
     }

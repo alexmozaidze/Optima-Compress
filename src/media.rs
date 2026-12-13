@@ -1,4 +1,3 @@
-use std::fmt;
 use std::path::{Path, PathBuf};
 
 use gst::glib::translate::{ToGlibPtr, from_glib_full};
@@ -55,27 +54,28 @@ impl VideoFile {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, thiserror::Error)]
 pub enum VideoError {
+    #[error("No video stream.")]
     NotVideo,
+    #[error("Still images are not videos.")]
     StillImage,
+    #[error("A required GStreamer plugin is missing.")]
     MissingPlugins,
+    #[error("Checking this file timed out.")]
     TimedOut,
+    #[error("Cannot read this file: {0}")]
     Unreadable(String),
+    #[error("Cannot inspect this media: {0}")]
     Discovery(String),
 }
 
-impl fmt::Display for VideoError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotVideo => write!(formatter, "No video stream."),
-            Self::StillImage => write!(formatter, "Still images are not videos."),
-            Self::MissingPlugins => write!(formatter, "A required GStreamer plugin is missing."),
-            Self::TimedOut => write!(formatter, "Checking this file timed out."),
-            Self::Unreadable(error) => write!(formatter, "Cannot read this file: {error}"),
-            Self::Discovery(error) => write!(formatter, "Cannot inspect this media: {error}"),
-        }
-    }
+#[derive(Debug, thiserror::Error)]
+pub enum InspectError {
+    #[error("Cannot initialize GStreamer: {0}")]
+    Init(#[source] gst::glib::Error),
+    #[error("Cannot create the media discoverer: {0}")]
+    Discoverer(#[source] gst::glib::Error),
 }
 
 #[derive(Debug)]
@@ -90,13 +90,13 @@ pub struct ImportBatch {
     pub rejected: Vec<RejectedFile>,
 }
 
-pub fn inspect_files(paths: Vec<PathBuf>) -> Result<ImportBatch, String> {
+pub fn inspect_files(paths: Vec<PathBuf>) -> Result<ImportBatch, InspectError> {
     if paths.is_empty() {
         return Ok(ImportBatch::default());
     }
-    gst::init().map_err(|error| format!("Cannot initialize GStreamer: {error}"))?;
+    gst::init().map_err(InspectError::Init)?;
     let discoverer = Discoverer::new(gst::ClockTime::from_seconds(10))
-        .map_err(|error| format!("Cannot create the media discoverer: {error}"))?;
+        .map_err(InspectError::Discoverer)?;
     let mut batch = ImportBatch::default();
     for path in paths {
         match inspect_file(&discoverer, &path) {

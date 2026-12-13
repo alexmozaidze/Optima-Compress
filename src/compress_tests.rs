@@ -219,7 +219,10 @@ fn missing_av1_encoder_is_a_user_facing_error_not_a_fallback() {
         &mut |_| {},
     )
     .expect_err("missing AV1 plugin must fail");
-    assert!(matches!(error, EncodeError::MissingPlugin(_)), "{error:?}");
+    assert!(
+        matches!(error, EncodeError::MissingAv1Encoder),
+        "{error:?}"
+    );
     assert!(error.to_string().contains("AV1"));
 }
 
@@ -363,4 +366,60 @@ fn copy_fallback_never_overwrites_an_existing_output() {
     let fresh = directory.file("fresh.mp4");
     super::files::publish_by_copy(&source, &fresh).expect("copy to a fresh path");
     assert_eq!(std::fs::read(&fresh).unwrap(), b"encoded");
+}
+
+#[test]
+fn encode_errors_state_their_context_and_keep_their_source() {
+    use std::error::Error;
+
+    let io_error = || std::io::Error::other("no write access");
+
+    assert_eq!(
+        EncodeError::InvalidOptions("The target size is too large.".into()).to_string(),
+        "Invalid compression options: The target size is too large."
+    );
+    assert_eq!(
+        EncodeError::MissingPlugin("x264enc".into()).to_string(),
+        "Compression requires the GStreamer x264enc plugin."
+    );
+    assert_eq!(
+        EncodeError::MissingAv1Encoder.to_string(),
+        "AV1 compression requires the GStreamer svtav1enc or rav1enc encoder plugin."
+    );
+    assert_eq!(
+        EncodeError::Media("No video stream.".into()).to_string(),
+        "Unusable source video: No video stream."
+    );
+    assert_eq!(
+        EncodeError::Pipeline("Pass 2 failed: decode error".into()).to_string(),
+        "Compression failed: Pass 2 failed: decode error"
+    );
+    assert_eq!(
+        EncodeError::OutputDirectory(io_error()).to_string(),
+        "Cannot create the output directory: no write access"
+    );
+    assert_eq!(
+        EncodeError::NonUtf8Path.to_string(),
+        "The compression path is not valid UTF-8."
+    );
+    assert_eq!(
+        EncodeError::MissingHomeDirectory.to_string(),
+        "Cannot find the home directory for compressed videos."
+    );
+
+    let finalize = EncodeError::Finalize {
+        destination: std::path::PathBuf::from("/videos/Compressed/clip.mp4"),
+        temporary: std::path::PathBuf::from("/videos/Compressed/.optima-1/output.mp4"),
+        source: io_error(),
+    };
+    assert_eq!(
+        finalize.to_string(),
+        "Cannot finalize the compressed video at /videos/Compressed/clip.mp4: \
+         no write access. The encoded file is at \
+         /videos/Compressed/.optima-1/output.mp4."
+    );
+    assert!(
+        finalize.source().is_some(),
+        "a finalize failure must keep the filesystem error as its source"
+    );
 }

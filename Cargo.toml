@@ -28,6 +28,8 @@ arboard = { version = "3.7", default-features = false, features = ["wayland-data
 gstreamer = "0.25"
 gstreamer-audio = "0.25"
 gstreamer-pbutils = "0.25"
+# Every fallible boundary returns one named error enum, so each variant carries its message.
+thiserror = "2.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # NOTE: winit 0.30 has no Wayland file-drop backend, so this speaks wl_data_device on the window's

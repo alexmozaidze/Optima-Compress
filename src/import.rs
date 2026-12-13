@@ -9,7 +9,7 @@ use crate::AppWindow;
 use crate::ClipData;
 use crate::clip_view::clip_from_video;
 use crate::feedback::append_feedback_message;
-use crate::media::{ImportBatch, VideoFile};
+use crate::media::{ImportBatch, InspectError, VideoFile};
 
 #[derive(Clone)]
 pub(crate) struct Importer {
@@ -73,7 +73,7 @@ fn run_imports(
     }
 }
 
-fn complete_import(ui: &AppWindow, result: Result<ImportBatch, String>) {
+fn complete_import(ui: &AppWindow, result: Result<ImportBatch, InspectError>) {
     match result {
         Ok(batch) => {
             append_clips(ui, &batch.videos);
@@ -85,7 +85,7 @@ fn complete_import(ui: &AppWindow, result: Result<ImportBatch, String>) {
                 .join("\n");
             append_feedback_message(ui, message);
         }
-        Err(error) => append_feedback_message(ui, error),
+        Err(error) => append_feedback_message(ui, error.to_string()),
     }
 }
 

@@ -10,7 +10,20 @@ use crate::import::Importer;
 const VIDEO_EXTENSIONS: [&str; 6] = ["mp4", "mkv", "mov", "avi", "webm", "m4v"];
 
 #[cfg(target_os = "linux")]
-pub(crate) type PickerResult = Result<Option<Vec<PathBuf>>, String>;
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum PickerError {
+    #[error("Cannot open the file chooser: {0}")]
+    Open(#[source] ashpd::Error),
+    #[error("The file chooser failed: {0}")]
+    Failed(#[source] ashpd::Error),
+    #[error("The selected files are not local paths.")]
+    NotLocal,
+    #[error("File chooser closed unexpectedly.")]
+    Closed,
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) type PickerResult = Result<Option<Vec<PathBuf>>, PickerError>;
 
 #[cfg(target_os = "linux")]
 type PickerReceiver =
@@ -38,27 +51,27 @@ pub(crate) fn poll_picker(
     match result {
         Ok(Ok(Some(files))) => importer.import_files(files),
         Ok(Ok(None)) => {}
-        Ok(Err(error)) => append_feedback_message(ui, error),
-        Err(_) => append_feedback_message(ui, "File chooser closed unexpectedly.".into()),
+        Ok(Err(error)) => append_feedback_message(ui, error.to_string()),
+        Err(_) => append_feedback_message(ui, PickerError::Closed.to_string()),
     }
 }
 
 #[cfg(target_os = "linux")]
-fn classify_picker_error(error: ashpd::Error) -> Result<(), String> {
+fn classify_picker_error(error: ashpd::Error) -> Result<(), PickerError> {
     match error {
         ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled) => Ok(()),
-        error => Err(format!("The file chooser failed: {error}")),
+        error => Err(PickerError::Failed(error)),
     }
 }
 
 #[cfg(target_os = "linux")]
-fn local_picker_paths(files: Vec<Option<PathBuf>>) -> Result<Option<Vec<PathBuf>>, String> {
+fn local_picker_paths(files: Vec<Option<PathBuf>>) -> Result<Option<Vec<PathBuf>>, PickerError> {
     if files.is_empty() {
         return Ok(None);
     }
     let files = files
         .into_iter()
-        .map(|path| path.ok_or_else(|| String::from("The selected files are not local paths.")))
+        .map(|path| path.ok_or(PickerError::NotLocal))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Some(files))
 }
@@ -80,7 +93,7 @@ fn pick_files_via_portal() -> PickerResult {
             .filters(filters)
             .send(),
     )
-    .map_err(|error| format!("Cannot open the file chooser: {error}"))?;
+    .map_err(PickerError::Open)?;
     let response = match request.response() {
         Ok(response) => response,
         Err(error) => {
@@ -212,9 +225,8 @@ mod tests {
 
     #[test]
     fn mixed_local_and_non_local_picker_results_are_rejected() {
-        assert_eq!(
-            local_picker_paths(vec![Some(PathBuf::from("/videos/clip.mp4")), None]),
-            Err("The selected files are not local paths.".into())
-        );
+        let error = local_picker_paths(vec![Some(PathBuf::from("/videos/clip.mp4")), None])
+            .expect_err("a non-local path must be rejected");
+        assert_eq!(error.to_string(), "The selected files are not local paths.");
     }
 }

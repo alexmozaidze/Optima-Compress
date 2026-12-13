@@ -273,7 +273,5 @@ fn select_av1_encoder() -> Result<Av1Encoder, EncodeError> {
     if gst::ElementFactory::find(av1_factory(Av1Encoder::Rav1e)).is_some() {
         return Ok(Av1Encoder::Rav1e);
     }
-    Err(EncodeError::MissingPlugin(
-        "AV1 compression requires the GStreamer svtav1enc or rav1enc encoder plugin.".into(),
-    ))
+    Err(EncodeError::MissingAv1Encoder)
 }
