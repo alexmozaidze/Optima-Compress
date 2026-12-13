@@ -1,0 +1,58 @@
+import { Theme } from "../theme.slint";
+import { ClickFocusArea } from "primitives.slint";
+
+export component SelectionActionButton inherits Rectangle {
+    in property <image> icon;
+    in property <color> tint;
+    in property <string> label;
+    in property <string> accessible-name;
+    in property <bool> enabled: true;
+    in property <bool> icon-only: false;
+    callback activated;
+
+    width: root.icon-only ? Theme.compact-control-height : action-text.preferred-width + 32px;
+    height: Theme.compact-control-height;
+    accessible-role: button;
+    accessible-label: root.accessible-name;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.activated(); } }
+    border-radius: Theme.radius-control;
+    border-width: action-touch.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+    background: root.enabled
+        ? root.tint.with-alpha(action-touch.has-hover ? 0.28 : 0.14)
+        : Theme.card-bg.with-alpha(0.35);
+    opacity: root.enabled ? 1 : 0.45;
+
+    action-icon := Image {
+        x: root.icon-only ? (parent.width - self.width) / 2 : 6px;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        source: root.icon;
+        image-rendering: smooth;
+        colorize: root.enabled ? root.tint : Theme.text-dim;
+    }
+
+    action-text := Text {
+        x: action-icon.x + action-icon.width + 6px;
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.label;
+        color: root.enabled ? Theme.text : Theme.text-dim;
+        font-size: Theme.font-size-small;
+        vertical-alignment: center;
+        visible: !root.icon-only;
+    }
+
+    action-touch := ClickFocusArea {
+        enabled: root.enabled;
+        keyboard-focusable: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.activated(); }
+    }
+
+    if root.icon-only : Tooltip {
+        text: @markdown("\{root.accessible-name}");
+    }
+}

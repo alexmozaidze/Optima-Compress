@@ -17,7 +17,7 @@ export component ImportFeedback inherits Rectangle {
         ? Math.min(root.height-limit, Math.max(Theme.compact-control-height, feedback-label.preferred-height) + 20px) : 0px;
     visible: self.height > 0px;
     clip: true;
-    background: root.busy ? Theme.accent.with-alpha(0.08) : Theme.warning.with-alpha(0.08);
+    background: root.busy ? Theme.accent.with-alpha(0.08) : Theme.warning-surface;
 
     feedback-scroll := ScrollView {
         x: Theme.video-list-inset;

@@ -1,11 +1,12 @@
 import { Theme } from "../theme.slint";
 import { AudioTrack, ClipState } from "../clip-model.slint";
 import { Divider } from "primitives.slint";
+import { EncodingFooter } from "encoding-footer.slint";
 
 component VideoThumb inherits Rectangle {
     in property <ClipState> state: ClipState.waiting;
 
-    border-radius: 8px;
+    border-radius: Theme.radius-thumb;
     background: Theme.window-bg;
 
     Image {
@@ -16,149 +17,6 @@ component VideoThumb inherits Rectangle {
         image-rendering: smooth;
         colorize: root.state == ClipState.finished ? Theme.success
             : root.state == ClipState.compressing ? Theme.accent : Theme.text;
-    }
-}
-
-component AudioTrackBadge inherits Rectangle {
-    in property <AudioTrack> track;
-    in property <int> track-number;
-    in property <int> revision;
-    callback reported(int, int, length);
-
-    property <length> diameter: Math.max(22px, number.preferred-width + 10px, number.preferred-height + 6px);
-    property <bool> has-reported: false;
-    property <int> reported-revision;
-    property <int> reported-count;
-    property <length> reported-width;
-
-    function report() {
-        let count = root.track.enabled ? 1 : 0;
-        let width = root.track.enabled ? root.diameter + 4px : 0px;
-        let same-revision = root.has-reported && root.reported-revision == root.revision;
-        root.reported(root.revision, count - (same-revision ? root.reported-count : 0),
-            width - (same-revision ? root.reported-width : 0px));
-        root.has-reported = true;
-        root.reported-revision = root.revision;
-        root.reported-count = count;
-        root.reported-width = width;
-    }
-
-    init => { root.report(); }
-    changed revision => { root.report(); }
-    changed track => { root.report(); }
-    changed diameter => { root.report(); }
-
-    width: root.track.enabled ? root.diameter + 4px : 0px;
-    // NOTE: hidden badges keep the audio line height stable when every track is disabled.
-    height: root.diameter;
-    visible: root.track.enabled;
-    accessible-role: text;
-    accessible-label: "Audio track " + root.track-number + ": " + root.track.name;
-
-    Rectangle {
-        x: 0px;
-        width: Math.max(0px, parent.width - 4px);
-        height: parent.height;
-        border-radius: self.height / 2;
-        border-width: 1px;
-        border-color: Theme.text-dim.with-alpha(0.35);
-
-        number := Text {
-            text: "\{root.track-number}";
-            color: Theme.text;
-            font-size: Theme.font-size-caption;
-            font-weight: 600;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        Tooltip {
-            text: @markdown("Track \{root.track-number}: \{root.track.name}");
-        }
-    }
-}
-
-component EncodingFooter inherits GridLayout {
-    in property <string> codec;
-    in property <string> frame-rate;
-    in property <string> resolution;
-    in property <string> target-size;
-    in property <[AudioTrack]> audio-tracks;
-    in property <int> enabled-audio-count;
-    in property <length> audio-badges-width;
-    in property <int> audio-revision;
-    in property <bool> phone;
-    callback audio-reported(int, int, length);
-
-    min-width: 0px;
-    spacing-horizontal: 16px;
-    spacing-vertical: 6px;
-
-    FlexboxLayout {
-        row: 0;
-        col: 0;
-        min-width: 0px;
-        horizontal-stretch: 1;
-        alignment: start;
-        cross-axis-alignment: center;
-        spacing-horizontal: 16px;
-        spacing-vertical: 6px;
-
-        Text {
-            text: root.codec;
-            color: Theme.text;
-            font-size: Theme.font-size-small;
-            font-weight: 600;
-        }
-        Text {
-            text: root.frame-rate + " FPS";
-            color: Theme.text-dim;
-            font-size: Theme.font-size-small;
-        }
-        Text {
-            text: root.resolution;
-            color: Theme.text-dim;
-            font-size: Theme.font-size-small;
-        }
-        Text {
-            text: root.target-size;
-            color: Theme.text-dim;
-            font-size: Theme.font-size-small;
-        }
-    }
-    FlexboxLayout {
-        row: root.phone ? 1 : 0;
-        col: root.phone ? 0 : 1;
-        min-width: 0px;
-        preferred-width: audio-icon.width + root.audio-badges-width + audio-state.preferred-width;
-        max-width: root.width;
-        horizontal-stretch: 0;
-        alignment: start;
-        cross-axis-alignment: center;
-        spacing: 0px;
-
-        audio-icon := Rectangle {
-            width: 26px;
-            height: 22px;
-
-            Image {
-                width: 16px;
-                height: 16px;
-                source: @image-url("../icons/speaker.svg");
-                image-rendering: smooth;
-                colorize: Theme.text-dim;
-            }
-        }
-        audio-state := Text {
-            text: root.enabled-audio-count > 0 ? "" : root.audio-tracks.length == 0 ? "No audio" : "Off";
-            color: Theme.text-dim;
-            font-size: Theme.font-size-caption;
-        }
-        for track[index] in root.audio-tracks : AudioTrackBadge {
-            track: track;
-            track-number: index + 1;
-            revision: root.audio-revision;
-            reported(revision, count, width) => { root.audio-reported(revision, count, width); }
-        }
     }
 }
 
@@ -184,9 +42,12 @@ export component ClipRow inherits Rectangle {
     accessible-label: root.file-name;
     accessible-item-selected: root.selected;
 
+    property <bool> is-waiting: root.state == ClipState.waiting;
+    property <bool> is-compressing: root.state == ClipState.compressing;
+    property <bool> is-finished: root.state == ClipState.finished;
     property <float> bounded-progress: Math.max(0, Math.min(1, root.progress));
-    property <color> status-color: root.state == ClipState.finished ? Theme.success
-        : root.state == ClipState.compressing ? Theme.accent : Theme.text-dim;
+    property <color> status-color: root.is-finished ? Theme.success
+        : root.is-compressing ? Theme.accent : Theme.text-dim;
     property <int> enabled-audio-count;
     property <length> audio-badges-width;
     property <int> contribution-revision;
@@ -208,12 +69,12 @@ export component ClipRow inherits Rectangle {
     Rectangle {
         x: 0px;
         y: 0px;
-        width: root.width * (root.state == ClipState.finished ? 1 : root.bounded-progress);
+        width: root.width * (root.is-finished ? 1 : root.bounded-progress);
         height: root.height;
-        visible: root.state != ClipState.waiting;
-        background: root.state == ClipState.finished ? Theme.success.with-alpha(0.12) : Theme.accent.with-alpha(0.20);
+        visible: !root.is-waiting;
+        background: root.is-finished ? Theme.success.with-alpha(0.12) : Theme.accent.with-alpha(0.20);
         border-radius: root.border-radius;
-        border-top-right-radius: root.state == ClipState.finished || root.bounded-progress >= 1 ? root.border-radius : 0px;
+        border-top-right-radius: root.is-finished || root.bounded-progress >= 1 ? root.border-radius : 0px;
         border-bottom-right-radius: self.border-top-right-radius;
     }
 
@@ -249,7 +110,7 @@ export component ClipRow inherits Rectangle {
                     height: self.preferred-height;
                     text: root.file-name;
                     color: Theme.text;
-                    font-size: 17px;
+                    font-size: Theme.font-size-heading;
                     font-weight: 600;
                     overflow: elide;
                 }
@@ -263,13 +124,13 @@ export component ClipRow inherits Rectangle {
                 HorizontalLayout {
                     spacing: 7px;
 
-                    if root.state != ClipState.compressing : VerticalLayout {
+                    if !root.is-compressing : VerticalLayout {
                         alignment: center;
 
                         Image {
                             width: 12px;
                             height: 12px;
-                            source: root.state == ClipState.finished ? @image-url("../icons/check-circle.svg")
+                            source: root.is-finished ? @image-url("../icons/check-circle.svg")
                                 : @image-url("../icons/clock.svg");
                             image-rendering: smooth;
                             colorize: root.status-color;
@@ -278,8 +139,8 @@ export component ClipRow inherits Rectangle {
                     Text {
                         preferred-width: 0px;
                         horizontal-stretch: 1;
-                        text: root.state == ClipState.finished ? "Ready to copy"
-                            : root.state == ClipState.compressing ? "Compressing · " + Math.round(root.bounded-progress * 100) + "%"
+                        text: root.is-finished ? "Ready to copy"
+                            : root.is-compressing ? "Compressing · " + Math.round(root.bounded-progress * 100) + "%"
                             : "Waiting for compression";
                         color: root.status-color;
                         font-size: 1rem;

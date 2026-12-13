@@ -34,7 +34,7 @@ export component AudioTrackRow inherits Rectangle {
     in property <bool> compact;
     in property <bool> interactive: true;
     callback toggled(bool);
-    callback summary-reported(int, bool, bool);
+    callback summary-reported(int, bool);
 
     property <int> contribution-revision;
     property <int> reported-count;
@@ -56,7 +56,7 @@ export component AudioTrackRow inherits Rectangle {
             root.available-count = 0;
             root.enabled-count = 0;
             root.name-mismatch-count = 0;
-            root.summary-reported(root.selection-revision, false, false);
+            root.summary-reported(root.selection-revision, false);
         }
     }
 
@@ -70,7 +70,7 @@ export component AudioTrackRow inherits Rectangle {
             root.available-count = root.pending-available;
             root.enabled-count = root.pending-enabled;
             root.name-mismatch-count = root.pending-name-mismatch;
-            root.summary-reported(root.selection-revision, root.mixed, root.pending-name-mismatch > 0);
+            root.summary-reported(root.selection-revision, root.pending-name-mismatch > 0);
         }
     }
 

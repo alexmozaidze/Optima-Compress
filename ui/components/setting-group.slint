@@ -1,0 +1,18 @@
+import { Theme } from "../theme.slint";
+import { SettingColumn, AttachedDetailShell } from "setting-controls.slint";
+
+export component SettingGroup inherits SettingColumn {
+    in property <bool> conflicting;
+    in property <bool> custom-option;
+    in property <length> detail-width;
+    in property <length> detail-header-height;
+    out property <bool> is-custom: !root.conflicting && root.custom-option;
+
+    AttachedDetailShell {
+        detail-width: root.detail-width;
+        header-height: root.detail-header-height;
+        detail-visible: root.is-custom;
+
+        @children
+    }
+}

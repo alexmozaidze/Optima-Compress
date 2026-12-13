@@ -294,7 +294,7 @@ class AppWindowTests(unittest.TestCase):
 
     def audio_tracks(self):
         self.scroll_settings(-10000)
-        audio = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::audio-list"))
+        audio = self.call("get_element_properties", elementHandle=self.find("AudioSection::audio-list"))
         viewport = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::settings-scroll"))
         if audio["absolutePosition"]["y"] < viewport["absolutePosition"]["y"]:
             self.scroll_settings(viewport["absolutePosition"]["y"] - audio["absolutePosition"]["y"])
@@ -315,8 +315,8 @@ class AppWindowTests(unittest.TestCase):
     def assert_audio_menu_scrolling(self, expected_labels):
         self.scroll_settings(10000)
         codec = self.find("SelectionSettings::codec-bar")
-        audio = self.find("SelectionSettings::audio-list")
-        rows = self.find("SelectionSettings::audio-rows")
+        audio = self.find("AudioSection::audio-list")
+        rows = self.find("AudioSection::audio-rows")
         first = [control for control in self.menu_controls() if control.get("accessibleRole") == "Checkbox"]
         self.assertEqual([track["accessibleLabel"] for track in first], expected_labels[:len(first)])
         self.assertEqual(first[0]["accessibleLabel"], expected_labels[0])
@@ -1006,7 +1006,7 @@ class SelectionTests(AppWindowTests):
     def test_audio_list_remains_visible_for_a_selected_video_without_tracks(self):
         self.click(self.rows[0])
         self.assertIn("AUDIO", self.labels())
-        audio = self.find("SelectionSettings::audio-list")
+        audio = self.find("AudioSection::audio-list")
         empty = self.call("get_element_properties", elementHandle=audio)
         self.assertGreater(empty["size"]["height"], 0)
         self.assertEqual(self.audio_tracks(), [])
@@ -1030,7 +1030,7 @@ class SelectionTests(AppWindowTests):
 
     def test_custom_fields_do_not_reduce_the_five_row_audio_minimum(self):
         self.click(self.rows[0])
-        audio = self.find("SelectionSettings::audio-list")
+        audio = self.find("AudioSection::audio-list")
         for bar in ["frame-rate-bar", "size-bar", "resolution-bar"]:
             self.choose(f"SelectionSettings::{bar}", "Custom")
             size = self.call("get_element_properties", elementHandle=audio)["size"]
@@ -1039,7 +1039,7 @@ class SelectionTests(AppWindowTests):
     def test_menu_scroll_reaches_the_last_audio_track_with_bottom_padding(self):
         self.click(self.rows[1])
         self.scroll_settings(-10000)
-        audio = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::audio-list"))
+        audio = self.call("get_element_properties", elementHandle=self.find("AudioSection::audio-list"))
         settings = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::settings-scroll"))
         bottom = settings["absolutePosition"]["y"] + settings["size"]["height"]
         self.assertAlmostEqual(bottom - audio["absolutePosition"]["y"] - audio["size"]["height"], 32, delta=0.5)
@@ -1145,7 +1145,7 @@ class AudioOverflowTests(ViewerTests):
             with self.subTest(track_count=count):
                 self.click(self.rows[index])
                 self.scroll_settings(-10000)
-                audio = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::audio-list"))
+                audio = self.call("get_element_properties", elementHandle=self.find("AudioSection::audio-list"))
                 expected_rows = max(5, count)
                 self.assertAlmostEqual(
                     audio["size"]["height"], expected_rows * AUDIO_ROW_HEIGHT + expected_rows - 1, delta=0.1,
@@ -1186,8 +1186,8 @@ class AudioOverflowTests(ViewerTests):
     def test_wheel_over_audio_scrolls_the_menu_not_the_tracks_within_the_section(self):
         self.click(self.rows[1])
         self.scroll_settings(10000)
-        audio_handle = self.find("SelectionSettings::audio-list")
-        rows_handle = self.find("SelectionSettings::audio-rows")
+        audio_handle = self.find("AudioSection::audio-list")
+        rows_handle = self.find("AudioSection::audio-rows")
         content_handle = self.find("SelectionSettings::settings-content")
         audio = self.call("get_element_properties", elementHandle=audio_handle)
         rows = self.call("get_element_properties", elementHandle=rows_handle)
@@ -1240,7 +1240,7 @@ class AudioOverflowTests(ViewerTests):
                 ]
                 self.assertTrue(clipped, "The fixture must expose a clickable, partly clipped audio row")
                 track = clipped[0]
-                rows = self.find("SelectionSettings::audio-rows")
+                rows = self.find("AudioSection::audio-rows")
                 settings = self.find("SelectionSettings::settings-content")
                 rows_before = self.call("get_element_properties", elementHandle=rows)["absolutePosition"]["y"]
                 settings_before = self.call("get_element_properties", elementHandle=settings)["absolutePosition"]["y"]
@@ -1669,8 +1669,8 @@ class MenuHeightTests(FooterResponsiveTests):
         window = self.call("get_element_properties", elementHandle=self.root)
         videos = self.call("get_element_properties", elementHandle=self.find("AppWindow::video-list"))
         content = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::settings-content"))
-        rows = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::audio-rows"))
-        warning = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::audio-warning"))
+        rows = self.call("get_element_properties", elementHandle=self.find("AudioSection::audio-rows"))
+        warning = self.call("get_element_properties", elementHandle=self.find("AudioSection::audio-warning"))
         panel = self.call("get_element_properties", elementHandle=self.find("AppWindow::settings-panel"))
         window_limit = (window["size"]["height"] - videos["absolutePosition"]["y"]) * 0.8
         extra_rows = max(0.0, rows["size"].get("height", 0) - (5 * AUDIO_ROW_HEIGHT + 4))
@@ -1771,7 +1771,7 @@ class AddVideoEntryWindow(ViewerTests):
 
     def assert_entry_opens_chooser(self):
         self.call("scroll_element", elementHandle=self.find("VideoList::list-scroll"), deltaY=-10000, deltaX=0)
-        entry = self.find("VideoList::add-videos-touch")
+        entry = self.find("AddVideosEntry::add-videos-touch")
         properties = self.call("get_element_properties", elementHandle=self.find("VideoList::add-videos-entry"))
         self.assertEqual(properties["accessibleRole"], "Button")
         self.assertTrue(properties.get("accessibleEnabled", True))

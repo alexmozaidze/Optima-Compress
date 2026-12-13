@@ -3,66 +3,11 @@ import { ClipData, EncodingOptions, EncodingField, EncodingPresets } from "clip-
 import { DropTarget } from "components/drop-target.slint";
 import { VideoList } from "components/video-list.slint";
 import { SelectionSettings } from "components/selection-settings.slint";
-import { ButtonFocusArea, ClickFocusArea } from "components/primitives.slint";
+import { SelectionActionButton } from "components/selection-action-button.slint";
+import { ToolbarButton } from "components/toolbar-button.slint";
 import { ImportFeedback } from "components/import-feedback.slint";
 import "fonts/LiberationSans-Regular.ttf";
 import "fonts/LiberationSans-Bold.ttf";
-
-component SelectionActionButton inherits Rectangle {
-    in property <image> icon;
-    in property <color> tint;
-    in property <string> label;
-    in property <string> action-name;
-    in property <bool> enabled: true;
-    in property <bool> compact: false;
-    callback activated;
-
-    width: root.compact ? Theme.compact-control-height : action-text.preferred-width + 32px;
-    height: Theme.compact-control-height;
-    accessible-role: button;
-    accessible-label: root.action-name;
-    accessible-enabled: root.enabled;
-    accessible-action-default => { if root.enabled { root.activated(); } }
-    border-radius: Theme.radius-control;
-    border-width: action-touch.has-focus ? 2px : 0px;
-    border-color: Theme.accent;
-    background: root.enabled
-        ? root.tint.with-alpha(action-touch.has-hover ? 0.28 : 0.14)
-        : Theme.card-bg.with-alpha(0.35);
-    opacity: root.enabled ? 1 : 0.45;
-
-    action-icon := Image {
-        x: root.compact ? (parent.width - self.width) / 2 : 6px;
-        y: (parent.height - self.height) / 2;
-        width: 14px;
-        height: 14px;
-        source: root.icon;
-        image-rendering: smooth;
-        colorize: root.enabled ? root.tint : Theme.text-dim;
-    }
-
-    action-text := Text {
-        x: action-icon.x + action-icon.width + 6px;
-        width: self.preferred-width;
-        height: parent.height;
-        text: root.label;
-        color: root.enabled ? Theme.text : Theme.text-dim;
-        font-size: Theme.font-size-small;
-        vertical-alignment: center;
-        visible: !root.compact;
-    }
-
-    action-touch := ClickFocusArea {
-        enabled: root.enabled;
-        keyboard-focusable: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.activated(); }
-    }
-
-    if root.compact : Tooltip {
-        text: @markdown("\{root.action-name}");
-    }
-}
 
 export component AppWindow inherits Window {
     // NOTE: the host decodes drops and appends unselected clips with default-options.
@@ -101,7 +46,6 @@ export component AppWindow inherits Window {
     out property <int> selected-waiting-count: video-list.selected-waiting-count;
     out property <int> selected-compressing-count: video-list.selected-compressing-count;
     out property <int> selected-finished-count: video-list.selected-finished-count;
-    out property <bool> mixed-options: video-list.mixed-options || settings-menu.mixed-audio;
     in-out property <int> codec: EncodingPresets.defaults.codec;
     in-out property <int> frame-rate: EncodingPresets.defaults.frame-rate;
     in-out property <string> custom-frame-rate: EncodingPresets.defaults.custom-frame-rate;
@@ -166,28 +110,10 @@ export component AppWindow inherits Window {
                     overflow: elide;
                 }
 
-                if root.selected-count > 0 : Rectangle {
-                    width: clear-label.preferred-width + 12px;
-                    height: Math.max(Theme.compact-control-height, clear-label.preferred-height + 8px);
-                    background: clear-touch.has-hover ? Theme.card-bg : transparent;
-                    border-width: clear-touch.has-focus ? 1px : 0px;
-                    border-color: Theme.accent;
-                    border-radius: Theme.radius-control;
-
-                    clear-label := Text {
-                        text: "Clear";
-                        color: Theme.text;
-                        font-size: Theme.font-size-small;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-
-                    clear-touch := ButtonFocusArea {
-                        mouse-cursor: pointer;
-                        accessible-label: "Clear selection";
-                        accessible-action-default => { video-list.clear-selection(); }
-                        clicked => { video-list.clear-selection(); }
-                    }
+                if root.selected-count > 0 : clear-touch := ToolbarButton {
+                    label: "Clear";
+                    accessible-name: "Clear selection";
+                    activated => { video-list.clear-selection(); }
                 }
 
                 if root.selected-count > 0 : selection-actions := HorizontalLayout {
@@ -197,86 +123,50 @@ export component AppWindow inherits Window {
                         icon: @image-url("icons/compress.svg");
                         tint: Theme.accent;
                         label: "Compress";
-                        action-name: "Compress selected videos";
+                        accessible-name: "Compress selected videos";
                         enabled: video-list.selected-waiting-count > 0;
-                        compact: root.compact-actions;
+                        icon-only: root.compact-actions;
                         activated => { video-list.compress-selected(); }
                     }
                     SelectionActionButton {
                         icon: @image-url("icons/close.svg");
                         tint: Theme.text-dim;
                         label: "Cancel";
-                        action-name: "Cancel selected videos";
+                        accessible-name: "Cancel selected videos";
                         enabled: video-list.selected-compressing-count > 0;
-                        compact: root.compact-actions;
+                        icon-only: root.compact-actions;
                         activated => { video-list.cancel-selected(); }
                     }
                     SelectionActionButton {
                         icon: @image-url("icons/copy.svg");
                         tint: Theme.success;
                         label: "Copy";
-                        action-name: "Copy selected videos";
+                        accessible-name: "Copy selected videos";
                         enabled: video-list.selected-finished-count > 0;
-                        compact: root.compact-actions;
+                        icon-only: root.compact-actions;
                         activated => { video-list.copy-selected(); }
                     }
                     SelectionActionButton {
                         icon: @image-url("icons/trash.svg");
                         tint: Theme.danger;
                         label: "Delete";
-                        action-name: "Delete selected videos";
+                        accessible-name: "Delete selected videos";
                         enabled: root.selected-count > 0;
-                        compact: root.compact-actions;
+                        icon-only: root.compact-actions;
                         activated => { video-list.delete-selected(); }
                     }
                 }
 
-                if root.selected-count == 0 && root.clips.length > 0 : Rectangle {
-                    width: select-all-label.preferred-width + 12px;
-                    height: Math.max(Theme.compact-control-height, select-all-label.preferred-height + 8px);
-                    background: select-all-touch.has-hover ? Theme.card-bg : transparent;
-                    border-width: select-all-touch.has-focus ? 1px : 0px;
-                    border-color: Theme.accent;
-                    border-radius: Theme.radius-control;
-
-                    select-all-label := Text {
-                        text: "Select all";
-                        color: Theme.text;
-                        font-size: Theme.font-size-small;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-
-                    select-all-touch := ButtonFocusArea {
-                        mouse-cursor: pointer;
-                        accessible-label: "Select all videos";
-                        accessible-action-default => { video-list.select-all(); }
-                        clicked => { video-list.select-all(); }
-                    }
+                if root.selected-count == 0 && root.clips.length > 0 : select-all-touch := ToolbarButton {
+                    label: "Select all";
+                    accessible-name: "Select all videos";
+                    activated => { video-list.select-all(); }
                 }
 
-                if root.selected-count == 0 : Rectangle {
-                    width: add-label.preferred-width + 12px;
-                    height: Math.max(Theme.compact-control-height, add-label.preferred-height + 8px);
-                    background: add-touch.has-hover ? Theme.card-bg : transparent;
-                    border-width: add-touch.has-focus ? 1px : 0px;
-                    border-color: Theme.accent;
-                    border-radius: Theme.radius-control;
-
-                    add-label := Text {
-                        text: "Add videos";
-                        color: Theme.text;
-                        font-size: Theme.font-size-small;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-
-                    add-touch := ButtonFocusArea {
-                        mouse-cursor: pointer;
-                        accessible-label: "Add videos";
-                        accessible-action-default => { root.add-videos-requested(); }
-                        clicked => { root.add-videos-requested(); }
-                    }
+                if root.selected-count == 0 : add-touch := ToolbarButton {
+                    label: "Add videos";
+                    accessible-name: "Add videos";
+                    activated => { root.add-videos-requested(); }
                 }
             }
         }

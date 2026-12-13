@@ -1,0 +1,35 @@
+import { Theme } from "../theme.slint";
+import { ClickFocusArea } from "primitives.slint";
+
+export component ToolbarButton inherits Rectangle {
+    in property <string> label;
+    in property <string> accessible-name;
+    in property <bool> enabled: true;
+    callback activated;
+
+    width: button-label.preferred-width + 12px;
+    height: Math.max(Theme.compact-control-height, button-label.preferred-height + 8px);
+    background: button-touch.has-hover ? Theme.card-bg : transparent;
+    border-width: button-touch.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    border-radius: Theme.radius-control;
+    accessible-role: button;
+    accessible-label: root.accessible-name;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.activated(); } }
+
+    button-label := Text {
+        text: root.label;
+        color: Theme.text;
+        font-size: Theme.font-size-small;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    button-touch := ClickFocusArea {
+        enabled: root.enabled;
+        keyboard-focusable: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.activated(); }
+    }
+}

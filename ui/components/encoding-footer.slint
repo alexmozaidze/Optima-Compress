@@ -1,0 +1,88 @@
+import { Theme } from "../theme.slint";
+import { AudioTrack } from "../clip-model.slint";
+import { AudioTrackBadge } from "audio-track-badge.slint";
+
+export component EncodingFooter inherits GridLayout {
+    in property <string> codec;
+    in property <string> frame-rate;
+    in property <string> resolution;
+    in property <string> target-size;
+    in property <[AudioTrack]> audio-tracks;
+    in property <int> enabled-audio-count;
+    in property <length> audio-badges-width;
+    in property <int> audio-revision;
+    in property <bool> phone;
+    callback audio-reported(int, int, length);
+
+    min-width: 0px;
+    spacing-horizontal: 16px;
+    spacing-vertical: 6px;
+
+    FlexboxLayout {
+        row: 0;
+        col: 0;
+        min-width: 0px;
+        horizontal-stretch: 1;
+        alignment: start;
+        cross-axis-alignment: center;
+        spacing-horizontal: 16px;
+        spacing-vertical: 6px;
+
+        Text {
+            text: root.codec;
+            color: Theme.text;
+            font-size: Theme.font-size-small;
+            font-weight: 600;
+        }
+        Text {
+            text: root.frame-rate + " FPS";
+            color: Theme.text-dim;
+            font-size: Theme.font-size-small;
+        }
+        Text {
+            text: root.resolution;
+            color: Theme.text-dim;
+            font-size: Theme.font-size-small;
+        }
+        Text {
+            text: root.target-size;
+            color: Theme.text-dim;
+            font-size: Theme.font-size-small;
+        }
+    }
+    FlexboxLayout {
+        row: root.phone ? 1 : 0;
+        col: root.phone ? 0 : 1;
+        min-width: 0px;
+        preferred-width: audio-icon.width + root.audio-badges-width + audio-state.preferred-width;
+        max-width: root.width;
+        horizontal-stretch: 0;
+        alignment: start;
+        cross-axis-alignment: center;
+        spacing: 0px;
+
+        audio-icon := Rectangle {
+            width: 26px;
+            height: 22px;
+
+            Image {
+                width: 16px;
+                height: 16px;
+                source: @image-url("../icons/speaker.svg");
+                image-rendering: smooth;
+                colorize: Theme.text-dim;
+            }
+        }
+        audio-state := Text {
+            text: root.enabled-audio-count > 0 ? "" : root.audio-tracks.length == 0 ? "No audio" : "Off";
+            color: Theme.text-dim;
+            font-size: Theme.font-size-caption;
+        }
+        for track[index] in root.audio-tracks : AudioTrackBadge {
+            track: track;
+            track-number: index + 1;
+            revision: root.audio-revision;
+            reported(revision, count, width) => { root.audio-reported(revision, count, width); }
+        }
+    }
+}

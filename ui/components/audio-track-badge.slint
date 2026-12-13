@@ -1,0 +1,60 @@
+import { Theme } from "../theme.slint";
+import { AudioTrack } from "../clip-model.slint";
+
+export component AudioTrackBadge inherits Rectangle {
+    in property <AudioTrack> track;
+    in property <int> track-number;
+    in property <int> revision;
+    callback reported(int, int, length);
+
+    property <length> diameter: Math.max(22px, number.preferred-width + 10px, number.preferred-height + 6px);
+    property <bool> has-reported: false;
+    property <int> reported-revision;
+    property <int> reported-count;
+    property <length> reported-width;
+
+    function report() {
+        let count = root.track.enabled ? 1 : 0;
+        let width = root.track.enabled ? root.diameter + 4px : 0px;
+        let same-revision = root.has-reported && root.reported-revision == root.revision;
+        root.reported(root.revision, count - (same-revision ? root.reported-count : 0),
+            width - (same-revision ? root.reported-width : 0px));
+        root.has-reported = true;
+        root.reported-revision = root.revision;
+        root.reported-count = count;
+        root.reported-width = width;
+    }
+
+    init => { root.report(); }
+    changed revision => { root.report(); }
+    changed track => { root.report(); }
+    changed diameter => { root.report(); }
+
+    width: root.track.enabled ? root.diameter + 4px : 0px;
+    // NOTE: hidden badges keep the audio line height stable when every track is disabled.
+    height: root.diameter;
+    visible: root.track.enabled;
+    accessible-role: text;
+    accessible-label: "Audio track " + root.track-number + ": " + root.track.name;
+
+    Rectangle {
+        x: 0px;
+        width: Math.max(0px, parent.width - 4px);
+        height: parent.height;
+        border-radius: self.height / 2;
+        border-width: 1px;
+        border-color: Theme.text-dim.with-alpha(0.35);
+
+        number := Text {
+            text: "\{root.track-number}";
+            color: Theme.text;
+            font-size: Theme.font-size-caption;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Tooltip {
+            text: @markdown("Track \{root.track-number}: \{root.track.name}");
+        }
+    }
+}

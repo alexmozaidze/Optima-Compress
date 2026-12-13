@@ -1,0 +1,116 @@
+import { Theme } from "../theme.slint";
+import { AudioTrack, ClipData } from "../clip-model.slint";
+import { Divider } from "primitives.slint";
+import { AudioTrackRow } from "audio-track-row.slint";
+import { SectionLabel } from "setting-controls.slint";
+
+export component AudioSection inherits Rectangle {
+    in property <[AudioTrack]> audio-tracks;
+    in property <[ClipData]> clips;
+    in property <bool> editable;
+    in property <bool> names-differ;
+    in property <int> audio-revision;
+    in property <length> minimum-audio-height;
+    in property <bool> stacked;
+    callback audio-edited(int, bool);
+    callback summary-reported(int, bool);
+    out property <length> heading-height: audio-heading.min-height;
+    out property <length> rows-min-height: audio-rows.min-height;
+    out property <length> warning-height: audio-warning.height;
+
+    height: audio-section-content.min-height;
+    vertical-stretch: 0;
+    clip: true;
+
+    audio-section-content := VerticalLayout {
+        spacing: 0px;
+
+        audio-heading := VerticalLayout {
+            spacing: 0px;
+
+            Rectangle { height: 17px; }
+            SectionLabel { text: "AUDIO"; }
+            Rectangle { height: 8.8px; }
+        }
+
+        audio-list := Rectangle {
+            height: audio-warning.height
+                + Math.max(root.minimum-audio-height, audio-rows.min-height);
+            background: Theme.audio-list-bg;
+            border-radius: Theme.radius-audio-list;
+            vertical-stretch: 0;
+            clip: true;
+
+            audio-warning := Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: root.editable && root.names-differ
+                    ? Math.max(audio-warning-label.preferred-height, warning-icon.height) + 16px
+                    : 0px;
+                background: Theme.warning-surface;
+                clip: true;
+
+                warning-icon-panel := Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 48px;
+                    height: parent.height;
+                    background: Theme.warning.with-alpha(0.12);
+
+                    warning-icon := Image {
+                        width: 24px;
+                        height: 24px;
+                        source: @image-url("../icons/warning.svg");
+                        image-fit: contain;
+                        image-rendering: smooth;
+                        colorize: Theme.warning;
+                    }
+                }
+
+                audio-warning-label := Text {
+                    x: warning-icon-panel.width + 12px;
+                    y: 8px;
+                    width: parent.width - self.x - 12px;
+                    height: self.preferred-height;
+                    text: "Track names differ between videos. The same track number may contain"
+                        + " different audio in each video, so check your selection to avoid"
+                        + " merging audio tracks in unintended ways.";
+                    color: Theme.warning;
+                    font-size: Theme.font-size-small;
+                    wrap: word-wrap;
+                }
+            }
+
+            audio-rows := VerticalLayout {
+                x: 0px;
+                y: audio-warning.height;
+                width: parent.width;
+                height: self.min-height;
+                spacing: 0px;
+
+                // NOTE: audio-revision is renamed back to the row's selection-revision here.
+                for track[index] in root.audio-tracks : VerticalLayout {
+                    spacing: 0px;
+
+                    if index > 0 : Divider { }
+                    audio-track := AudioTrackRow {
+                        interactive: root.editable;
+                        width: audio-rows.width;
+                        compact: root.stacked;
+                        track-number: index + 1;
+                        track-name: track.name;
+                        track-info: track.info;
+                        clips: root.clips;
+                        track-index: index;
+                        selection-revision: root.audio-revision;
+                        toggled(enabled) => { root.audio-edited(index, enabled); }
+                        summary-reported(revision, names-differ) => {
+                            root.summary-reported(revision, names-differ);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

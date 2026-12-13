@@ -84,7 +84,7 @@ export component InputGroup inherits Rectangle {
     in property <bool> focused;
 
     horizontal-stretch: 0;
-    height: Theme.field-height + 20px;
+    height: Theme.field-height + Theme.field-detail-padding;
 
     VerticalLayout {
         padding-left: 10px;
@@ -142,7 +142,7 @@ export component Reveal inherits Rectangle {
 
     min-width: 0px;
     preferred-width: 0px;
-    height: root.shown ? Theme.field-height + 20px : 0px;
+    height: root.shown ? Theme.field-height + Theme.field-detail-padding : 0px;
     clip: true;
 
     animate height { duration: 200ms; easing: ease-in-out; }

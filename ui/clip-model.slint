@@ -47,6 +47,7 @@ export global EncodingPresets {
         resolution: 1, custom-width: "1920", custom-height: "1080",
     };
 
+    // NOTE: every option list ends with its custom entry, so the custom index is the same for all three.
     public pure function is-custom-frame-rate(option: int) -> bool {
         return option == 3;
     }

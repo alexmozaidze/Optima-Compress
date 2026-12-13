@@ -2,13 +2,13 @@ import { Theme } from "../theme.slint";
 import { AudioTrack, ClipData, ClipState, EncodingOptions, EncodingConflicts, EncodingField, EncodingPresets, SelectionRequest, SelectionOperation } from "../clip-model.slint";
 import { SelectableClip } from "selectable-clip.slint";
 import { ScrollRail } from "scroll-rail.slint";
-import { ClickFocusArea } from "primitives.slint";
+import { AddVideosEntry } from "add-videos-entry.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export component VideoList inherits Rectangle {
     in-out property <[ClipData]> clips;
     in property <bool> phone;
-    out property <bool> selecting;
+    property <bool> selecting;
     out property <int> selected-count;
     out property <int> selected-waiting-count;
     out property <int> selected-compressing-count;
@@ -16,9 +16,6 @@ export component VideoList inherits Rectangle {
     out property <[AudioTrack]> audio-tracks;
     out property <int> selection-revision;
     out property <EncodingConflicts> option-conflicts;
-    out property <bool> mixed-options: root.option-conflicts.codec || root.option-conflicts.size || root.option-conflicts.custom-size
-        || root.option-conflicts.frame-rate || root.option-conflicts.custom-frame-rate
-        || root.option-conflicts.resolution || root.option-conflicts.custom-width || root.option-conflicts.custom-height;
     callback selection-changed(EncodingOptions);
     callback copy-requested(string);
     callback compress-requested;
@@ -58,6 +55,7 @@ export component VideoList inherits Rectangle {
         };
     }
 
+    // NOTE: these dispatch and report functions and the selection entry points form one state machine.
     function dispatch() {
         root.reported-count = 0;
         root.pending-selected-count = 0;
@@ -336,47 +334,8 @@ export component VideoList inherits Rectangle {
                     }
                 }
 
-                add-videos-entry := Rectangle {
-                    height: Math.max(9.5rem, add-videos-copy.min-height + 20px);
-                    border-radius: Theme.radius-card;
-                    border-width: 1px;
-                    border-color: add-videos-touch.has-hover || add-videos-touch.has-focus ? Theme.accent : Theme.outline;
-                    background: add-videos-touch.has-hover ? Theme.card-bg : transparent;
-                    accessible-role: button;
-                    accessible-label: "Add videos";
-                    accessible-action-default => { root.add-videos-requested(); }
-
-                    add-videos-copy := VerticalLayout {
-                        padding: 10px;
-                        alignment: center;
-                        spacing: 6px;
-
-                        Text {
-                            text: "+";
-                            color: Theme.accent;
-                            font-size: 28px;
-                            horizontal-alignment: center;
-                        }
-                        Text {
-                            text: "Add videos";
-                            color: Theme.text;
-                            font-size: 17px;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                        }
-                        Text {
-                            text: "Choose files or drag and drop them here";
-                            color: Theme.text-dim;
-                            font-size: Theme.font-size-small;
-                            horizontal-alignment: center;
-                            wrap: word-wrap;
-                        }
-                    }
-                    add-videos-touch := ClickFocusArea {
-                        keyboard-focusable: true;
-                        mouse-cursor: pointer;
-                        clicked => { root.add-videos-requested(); }
-                    }
+                add-videos-entry := AddVideosEntry {
+                    activated => { root.add-videos-requested(); }
                 }
             }
 

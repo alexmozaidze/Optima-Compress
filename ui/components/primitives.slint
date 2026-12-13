@@ -38,7 +38,7 @@ export component ClickFocusArea inherits TouchArea {
 }
 
 export component ButtonFocusArea inherits ClickFocusArea {
-    // NOTE: Slint 1.18.1's viewer can omit button roles declared only at nested use sites.
+    // NOTE: the role must be declared here; the runtime drops button roles declared only at nested use sites.
     accessible-role: button;
     keyboard-focusable: root.enabled;
 }
