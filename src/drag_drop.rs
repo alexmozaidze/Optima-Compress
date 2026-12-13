@@ -24,8 +24,9 @@ pub(crate) enum DropAction {
 
 #[cfg(target_os = "linux")]
 thread_local! {
-    static WAYLAND_DROP: std::cell::RefCell<Option<(limn_dnd::FileDnd, slint::Weak<AppWindow>, Importer)>> =
-        const { std::cell::RefCell::new(None) };
+    static WAYLAND_DROP: std::cell::RefCell<
+        Option<(limn_dnd::FileDnd, slint::Weak<AppWindow>, Importer)>,
+    > = const { std::cell::RefCell::new(None) };
     // NOTE: a second attach would register a second worker, so only the first event attempts one.
     static WAYLAND_DROP_TRIED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -33,7 +34,9 @@ thread_local! {
 #[cfg(target_os = "linux")]
 fn attach_wayland_drop(window: &slint::Window, ui: &AppWindow, importer: &Importer) {
     let already_tried = WAYLAND_DROP_TRIED.with(|tried| tried.replace(true));
-    if already_tried { return; }
+    if already_tried {
+        return;
+    }
 
     let attached = window.with_winit_window(|winit_window| {
         limn_dnd::FileDnd::attach(winit_window, || {
@@ -45,6 +48,9 @@ fn attach_wayland_drop(window: &slint::Window, ui: &AppWindow, importer: &Import
     };
     WAYLAND_DROP.with_borrow_mut(|state| *state = Some((file_dnd, ui.as_weak(), importer.clone())));
 }
+
+#[cfg(not(target_os = "linux"))]
+fn attach_wayland_drop(_window: &slint::Window, _ui: &AppWindow, _importer: &Importer) {}
 
 #[cfg(target_os = "linux")]
 fn poll_wayland_drop() {
@@ -109,7 +115,6 @@ pub(crate) fn connect(ui: &AppWindow, importer: &Importer) {
     let event_importer = importer.clone();
     ui.window().on_winit_window_event(move |window, event| {
         if let Some(ui) = event_handle.upgrade() {
-            #[cfg(target_os = "linux")]
             attach_wayland_drop(window, &ui, &event_importer);
             handle_drop_event(&ui, event, &event_importer);
         }

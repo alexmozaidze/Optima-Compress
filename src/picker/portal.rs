@@ -62,7 +62,9 @@ fn classify_picker_error(error: ashpd::Error) -> Result<(), PickerError> {
 }
 
 fn local_picker_paths(files: Vec<Option<PathBuf>>) -> Result<Option<Vec<PathBuf>>, PickerError> {
-    if files.is_empty() { return Ok(None); }
+    if files.is_empty() {
+        return Ok(None);
+    }
     let files = files
         .into_iter()
         .map(|path| path.ok_or(PickerError::NotLocal))
@@ -146,7 +148,9 @@ pub(crate) fn connect_with_opener(
     let click_timer = timer.clone();
     let click_handle = ui.as_weak();
     ui.on_add_videos_requested(move || {
-        if click_receiver.borrow().is_some() { return; }
+        if click_receiver.borrow().is_some() {
+            return;
+        }
         let Some(ui) = click_handle.upgrade() else {
             return;
         };
@@ -182,9 +186,8 @@ mod tests {
         ));
         assert!(cancelled.is_ok());
 
-        let other = classify_picker_error(ashpd::Error::Response(
-            ashpd::desktop::ResponseError::Other,
-        ));
+        let other =
+            classify_picker_error(ashpd::Error::Response(ashpd::desktop::ResponseError::Other));
         assert!(other.is_err());
     }
 

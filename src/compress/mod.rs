@@ -19,14 +19,9 @@ pub(crate) struct EncodeProgress {
     pub fraction: f32,
 }
 
-// NOTE: the byte counts are asserted by the encode tests; production consumes only the path.
 #[derive(Debug)]
 pub(crate) struct EncodeReport {
     pub output_path: PathBuf,
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub output_bytes: u64,
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub analysis_bytes: u64,
 }
 
 #[derive(Debug)]

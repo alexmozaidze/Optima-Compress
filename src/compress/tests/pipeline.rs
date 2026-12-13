@@ -9,12 +9,7 @@ use crate::compress::files::JobFiles;
 use crate::compress::pipeline::elements::create_video_encoder;
 use crate::compress::pipeline::roles::{PadKind, PadRole, fallback_role, matching_stream_role};
 use crate::compress::pipeline::{
-    PassOutput,
-    PassSpec,
-    SelectedAudio,
-    StreamSelection,
-    build_pipeline,
-    run_pass,
+    PassOutput, PassSpec, SelectedAudio, StreamSelection, build_pipeline, run_pass,
 };
 use crate::compress::plan::{Av1Encoder, BitratePlan, ResolvedOptions, VideoEncoder, av1_factory};
 use crate::test_support::TestDirectory;
@@ -167,9 +162,8 @@ fn an_unmatched_video_id_fails_the_pass_without_hanging() {
     let directory = TestDirectory::new("pipeline-stale-video");
     let source = directory.file("clip.mkv");
     crate::test_support::write_compression_video(&source);
-    let uri =
-        gst::glib::filename_to_uri(source.canonicalize().expect("canonical source"), None)
-            .expect("source uri");
+    let uri = gst::glib::filename_to_uri(source.canonicalize().expect("canonical source"), None)
+        .expect("source uri");
     let files = JobFiles::new(&directory.file("output"), &source).expect("create job files");
     let options = resolved(VideoEncoder::H264);
     let selection = StreamSelection {

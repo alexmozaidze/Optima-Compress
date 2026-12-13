@@ -2,8 +2,8 @@ use slint::{Model, ModelRc, VecModel};
 
 use super::{clip, run_until, set_clips, test_ui};
 use crate::compression::{Compressor, connect_compression};
-use crate::{ClipData, ClipState};
 use crate::test_support::{TestDirectory, write_compression_video};
+use crate::{ClipData, ClipState};
 
 pub(super) fn duplicate_source_rows_keep_the_unqueued_row_waiting() {
     let directory = TestDirectory::new("compression-duplicate-source");

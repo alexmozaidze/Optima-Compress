@@ -27,7 +27,7 @@ pub(crate) fn copy_output_path(
 }
 
 pub(crate) fn connect(ui: &AppWindow) {
-    // NOTE: one handle lives for the app: X11 owns the selection through it, Wayland lets a server own the offer.
+    // NOTE: one handle lives for the app: X11 keeps the selection, Wayland serves the offer.
     let mut clipboard: Option<arboard::Clipboard> = None;
     let handle = ui.as_weak();
     ui.on_copy_requested(move |path| {

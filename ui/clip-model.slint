@@ -47,7 +47,7 @@ export global EncodingPresets {
         resolution: 1, custom-width: "1920", custom-height: "1080",
     };
 
-    // NOTE: every option list ends with its custom entry, so the custom index is the same for all three.
+    // NOTE: every option list ends with its custom entry, so all three share the custom index.
     public pure function is-custom-frame-rate(option: int) -> bool {
         return option == 3;
     }
@@ -70,8 +70,10 @@ export global EncodingPresets {
     }
 
     public pure function resolution-format(options: EncodingOptions) -> string {
-        return EncodingPresets.is-custom-resolution(options.resolution) ? options.custom-width + " × " + options.custom-height
-            : EncodingPresets.resolution-labels[options.resolution];
+        if EncodingPresets.is-custom-resolution(options.resolution) {
+            return options.custom-width + " × " + options.custom-height;
+        }
+        return EncodingPresets.resolution-labels[options.resolution];
     }
 
     public pure function size-format(options: EncodingOptions) -> string {
@@ -84,7 +86,6 @@ export struct AudioTrack {
     name: string,
     info: string,
     enabled: bool,
-    stream-index: int,
 }
 
 export struct ClipData {

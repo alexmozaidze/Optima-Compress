@@ -58,6 +58,14 @@ export component ClipRow inherits Rectangle {
         root.contribution-revision += 1;
     }
 
+    pure function status-text() -> string {
+        if root.is-finished { return "Ready to copy"; }
+        if root.is-compressing {
+            return "Compressing · " + Math.round(root.bounded-progress * 100) + "%";
+        }
+        return "Waiting for compression";
+    }
+
     init => { root.refresh-audio-state(); }
     changed audio-tracks => { root.refresh-audio-state(); }
     changed audio-revision => { root.refresh-audio-state(); }
@@ -72,9 +80,13 @@ export component ClipRow inherits Rectangle {
         width: root.width * (root.is-finished ? 1 : root.bounded-progress);
         height: root.height;
         visible: !root.is-waiting;
-        background: root.is-finished ? Theme.success.with-alpha(0.12) : Theme.accent.with-alpha(0.20);
+        background: root.is-finished
+            ? Theme.success.with-alpha(0.12)
+            : Theme.accent.with-alpha(0.20);
         border-radius: root.border-radius;
-        border-top-right-radius: root.is-finished || root.bounded-progress >= 1 ? root.border-radius : 0px;
+        border-top-right-radius: root.is-finished || root.bounded-progress >= 1
+            ? root.border-radius
+            : 0px;
         border-bottom-right-radius: self.border-top-right-radius;
     }
 
@@ -139,9 +151,7 @@ export component ClipRow inherits Rectangle {
                     Text {
                         preferred-width: 0px;
                         horizontal-stretch: 1;
-                        text: root.is-finished ? "Ready to copy"
-                            : root.is-compressing ? "Compressing · " + Math.round(root.bounded-progress * 100) + "%"
-                            : "Waiting for compression";
+                        text: root.status-text();
                         color: root.status-color;
                         font-size: 1rem;
                         wrap: word-wrap;

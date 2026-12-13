@@ -1,11 +1,15 @@
 import { Theme } from "theme.slint";
-import { ClipData, EncodingOptions, EncodingField, EncodingPresets } from "clip-model.slint";
+import {
+    ClipData,
+    EncodingField,
+    EncodingOptions,
+    EncodingPresets,
+} from "clip-model.slint";
 import { DropTarget } from "components/drop-target.slint";
-import { VideoList } from "components/video-list.slint";
-import { SelectionSettings } from "components/selection-settings.slint";
-import { SelectionActionButton } from "components/selection-action-button.slint";
-import { ToolbarButton } from "components/toolbar-button.slint";
+import { HeaderToolbar } from "components/header-toolbar.slint";
 import { ImportFeedback } from "components/import-feedback.slint";
+import { SelectionSettings } from "components/selection-settings.slint";
+import { VideoList } from "components/video-list.slint";
 import "fonts/LiberationSans-Regular.ttf";
 import "fonts/LiberationSans-Bold.ttf";
 
@@ -57,14 +61,19 @@ export component AppWindow inherits Window {
 
     out property <EncodingOptions> default-options: EncodingPresets.defaults;
 
-    public function refresh-selection-counts(waiting: int, compressing: int, finished: int) {
-        video-list.set-state-counts(waiting, compressing, finished);
-    }
-
-    // NOTE: the host supplies paths, display metadata and source-ordered audio. Selection, options and audio flags remain UI-owned.
+    // NOTE: the host supplies paths, display metadata and source-ordered audio. Selection,
+    // options and audio flags remain UI-owned.
     in-out property <[ClipData]> clips;
 
     forward-focus: window-focus;
+
+    pure function value-unless(conflicting: bool, value: string) -> string {
+        return conflicting ? "" : value;
+    }
+
+    public function refresh-selection-counts(waiting: int, compressing: int, finished: int) {
+        video-list.set-state-counts(waiting, compressing, finished);
+    }
 
     window-focus := FocusScope {
         key-pressed(event) => {
@@ -79,103 +88,31 @@ export component AppWindow inherits Window {
             return reject;
         }
 
-        selection-toolbar := Rectangle {
+        selection-toolbar := HeaderToolbar {
             x: 0px;
             y: 0px;
             width: root.width;
-            height: toolbar-content.min-height;
-            clip: true;
-            background: Theme.toolbar-bg;
-
-            toolbar-content := HorizontalLayout {
-                padding-left: Theme.video-list-inset;
-                padding-right: Theme.video-list-inset;
-                padding-top: 6px;
-                padding-bottom: 6px;
-                spacing: 8px;
-
-                selection-summary := Text {
-                    min-width: 0px;
-                    preferred-width: 0px;
-                    horizontal-stretch: 1;
-                    text: root.selected-count > 0
-                        ? root.selected-count + " of " + root.clips.length
-                            + (root.clips.length == 1 ? " video selected" : " videos selected")
-                        : (root.clips.length == 0 ? "No videos yet"
-                        : (root.clips.length == 1 ? "1 video" : root.clips.length + " videos"));
-                    color: Theme.text;
-                    font-size: 15px;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-
-                if root.selected-count > 0 : clear-touch := ToolbarButton {
-                    label: "Clear";
-                    accessible-name: "Clear selection";
-                    activated => { video-list.clear-selection(); }
-                }
-
-                if root.selected-count > 0 : selection-actions := HorizontalLayout {
-                    spacing: 8px;
-
-                    SelectionActionButton {
-                        icon: @image-url("icons/compress.svg");
-                        tint: Theme.accent;
-                        label: "Compress";
-                        accessible-name: "Compress selected videos";
-                        enabled: video-list.selected-waiting-count > 0;
-                        icon-only: root.compact-actions;
-                        activated => { video-list.compress-selected(); }
-                    }
-                    SelectionActionButton {
-                        icon: @image-url("icons/close.svg");
-                        tint: Theme.text-dim;
-                        label: "Cancel";
-                        accessible-name: "Cancel selected videos";
-                        enabled: video-list.selected-compressing-count > 0;
-                        icon-only: root.compact-actions;
-                        activated => { video-list.cancel-selected(); }
-                    }
-                    SelectionActionButton {
-                        icon: @image-url("icons/copy.svg");
-                        tint: Theme.success;
-                        label: "Copy";
-                        accessible-name: "Copy selected videos";
-                        enabled: video-list.selected-finished-count > 0;
-                        icon-only: root.compact-actions;
-                        activated => { video-list.copy-selected(); }
-                    }
-                    SelectionActionButton {
-                        icon: @image-url("icons/trash.svg");
-                        tint: Theme.danger;
-                        label: "Delete";
-                        accessible-name: "Delete selected videos";
-                        enabled: root.selected-count > 0;
-                        icon-only: root.compact-actions;
-                        activated => { video-list.delete-selected(); }
-                    }
-                }
-
-                if root.selected-count == 0 && root.clips.length > 0 : select-all-touch := ToolbarButton {
-                    label: "Select all";
-                    accessible-name: "Select all videos";
-                    activated => { video-list.select-all(); }
-                }
-
-                if root.selected-count == 0 : add-touch := ToolbarButton {
-                    label: "Add videos";
-                    accessible-name: "Add videos";
-                    activated => { root.add-videos-requested(); }
-                }
-            }
+            selected-count: root.selected-count;
+            video-count: root.clips.length;
+            selected-waiting-count: video-list.selected-waiting-count;
+            selected-compressing-count: video-list.selected-compressing-count;
+            selected-finished-count: video-list.selected-finished-count;
+            compact-actions: root.compact-actions;
+            clear-requested => { video-list.clear-selection(); }
+            select-all-requested => { video-list.select-all(); }
+            add-videos-requested => { root.add-videos-requested(); }
+            compress-requested => { video-list.compress-selected(); }
+            cancel-requested => { video-list.cancel-selected(); }
+            copy-requested => { video-list.copy-selected(); }
+            delete-requested => { video-list.delete-selected(); }
         }
 
         import-feedback := ImportFeedback {
             x: 0px;
             y: selection-toolbar.y + selection-toolbar.height;
             width: root.width;
-            height-limit: Math.max(0px, Math.min(root.height * 0.2, (settings-panel.y - self.y) / 2));
+            height-limit: Math.max(0px,
+                Math.min(root.height * 0.2, (settings-panel.y - self.y) / 2));
             message <=> root.import-message;
             clipboard-message <=> root.clipboard-message;
             busy: root.importing;
@@ -197,12 +134,24 @@ export component AppWindow inherits Window {
                 if root.selected-count == 0 { return; }
                 root.codec = options.codec;
                 root.frame-rate = options.frame-rate;
-                root.custom-frame-rate = video-list.option-conflicts.custom-frame-rate ? "" : options.custom-frame-rate;
+                root.custom-frame-rate = root.value-unless(
+                    video-list.option-conflicts.custom-frame-rate,
+                    options.custom-frame-rate,
+                );
                 root.size = options.size;
-                root.custom-size = video-list.option-conflicts.custom-size ? "" : options.custom-size;
+                root.custom-size = root.value-unless(
+                    video-list.option-conflicts.custom-size,
+                    options.custom-size,
+                );
                 root.resolution = options.resolution;
-                root.custom-width = video-list.option-conflicts.custom-width ? "" : options.custom-width;
-                root.custom-height = video-list.option-conflicts.custom-height ? "" : options.custom-height;
+                root.custom-width = root.value-unless(
+                    video-list.option-conflicts.custom-width,
+                    options.custom-width,
+                );
+                root.custom-height = root.value-unless(
+                    video-list.option-conflicts.custom-height,
+                    options.custom-height,
+                );
             }
         }
 
@@ -210,7 +159,8 @@ export component AppWindow inherits Window {
             x: 0px;
             y: root.height - self.height;
             width: root.width;
-            height: Math.max(root.settings-height-minimum, Math.min(root.requested-settings-height, root.settings-height-limit));
+            height: Math.max(root.settings-height-minimum,
+                Math.min(root.requested-settings-height, root.settings-height-limit));
 
             settings-menu := SelectionSettings {
                 width: parent.width;
@@ -233,9 +183,14 @@ export component AppWindow inherits Window {
                 option-edited(field) => {
                     if root.selected-count == 0 { return; }
                     video-list.edit-options(field, {
-                        codec: root.codec, size: root.size, custom-size: root.custom-size,
-                        frame-rate: root.frame-rate, custom-frame-rate: root.custom-frame-rate,
-                        resolution: root.resolution, custom-width: root.custom-width, custom-height: root.custom-height,
+                        codec: root.codec,
+                        frame-rate: root.frame-rate,
+                        custom-frame-rate: root.custom-frame-rate,
+                        size: root.size,
+                        custom-size: root.custom-size,
+                        resolution: root.resolution,
+                        custom-width: root.custom-width,
+                        custom-height: root.custom-height,
                     });
                 }
                 audio-edited(index, enabled) => {
@@ -254,8 +209,11 @@ export component AppWindow inherits Window {
 
             moved => {
                 if !self.pressed { return; }
-                root.requested-settings-height = Math.max(root.settings-height-minimum,
-                    Math.min(root.settings-height-limit, settings-panel.height - (self.mouse-y - self.pressed-y)));
+                let requested = settings-panel.height - (self.mouse-y - self.pressed-y);
+                root.requested-settings-height = Math.max(
+                    root.settings-height-minimum,
+                    Math.min(root.settings-height-limit, requested),
+                );
             }
 
             Rectangle {
@@ -263,14 +221,18 @@ export component AppWindow inherits Window {
                 y: parent.height / 2;
                 width: parent.width;
                 height: 1px;
-                background: settings-resize.has-hover || settings-resize.pressed ? Theme.accent : Theme.outline;
+                background: settings-resize.has-hover || settings-resize.pressed
+                    ? Theme.accent
+                    : Theme.outline;
             }
 
             Rectangle {
                 width: 32px;
                 height: 3px;
                 border-radius: 1.5px;
-                background: settings-resize.has-hover || settings-resize.pressed ? Theme.accent : Theme.outline;
+                background: settings-resize.has-hover || settings-resize.pressed
+                    ? Theme.accent
+                    : Theme.outline;
             }
         }
 

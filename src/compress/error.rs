@@ -132,6 +132,12 @@ pub(crate) enum EncodeError {
     },
     #[error("Compression failed: A compression branch has no sink pad.")]
     MissingSinkPad,
+    #[error("Compression failed: A compression element has no source pad.")]
+    MissingSourcePad,
+    #[error("Compression failed: Cannot read the pipeline bus.")]
+    PipelineBus,
+    #[error("Compression failed: The encode job stopped unexpectedly: {message}")]
+    WorkerPanic { message: String },
     #[error("Compression failed: Cannot add audio track {position}: {source}")]
     AudioTrackAdd {
         position: usize,
@@ -177,11 +183,6 @@ pub(crate) enum EncodeError {
     },
     #[error("Cannot create a temporary compression directory: {source}")]
     TemporaryDirectory {
-        #[source]
-        source: std::io::Error,
-    },
-    #[error("Cannot read the compressed video: {source}")]
-    ReadOutput {
         #[source]
         source: std::io::Error,
     },

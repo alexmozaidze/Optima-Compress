@@ -62,14 +62,17 @@ pub(super) fn link_elements(
         .map_err(|source| EncodeError::ElementLink { source })
 }
 
-pub(super) fn link_pads(
-    source: gst::Pad,
-    destination: &gst::Pad,
-) -> Result<(), EncodeError> {
+pub(super) fn link_pads(source: gst::Pad, destination: &gst::Pad) -> Result<(), EncodeError> {
     source
         .link(destination)
         .map(|_| ())
         .map_err(|source| EncodeError::PadLink { source })
+}
+
+pub(super) fn source_pad(element: &gst::Element) -> Result<gst::Pad, EncodeError> {
+    element
+        .static_pad("src")
+        .ok_or(EncodeError::MissingSourcePad)
 }
 
 pub(super) fn link_decode_pad(
@@ -121,10 +124,7 @@ pub(super) fn link_audio_pad(
     let mux_pad = mux
         .request_pad_simple(&format!("audio_{position}"))
         .ok_or(EncodeError::AudioTrackOutput { position })?;
-    link_pads(
-        tail.static_pad("src").expect("AAC encoder has src"),
-        &mux_pad,
-    )
+    link_pads(source_pad(&tail)?, &mux_pad)
 }
 
 pub(super) fn link_discard_pad(
@@ -164,8 +164,8 @@ pub(in crate::compress) fn create_video_encoder(
             Ok(encoder)
         }
         VideoEncoder::Av1(Av1Encoder::Rav1e) => {
-            let bitrate = i32::try_from(video_bitrate_bps)
-                .map_err(|_| EncodeError::Rav1eBitrateTooLarge)?;
+            let bitrate =
+                i32::try_from(video_bitrate_bps).map_err(|_| EncodeError::Rav1eBitrateTooLarge)?;
             let encoder = make_element(av1_factory(Av1Encoder::Rav1e))?;
             encoder.set_property("bitrate", bitrate);
             encoder.set_property("speed-preset", 6u32);
@@ -178,7 +178,9 @@ pub(super) fn analysis_output_sink(
     encoder: VideoEncoder,
     output: &Path,
 ) -> Result<gst::Element, EncodeError> {
-    if !encoder.writes_analysis_file() { return make_element(FAKE_SINK); }
+    if !encoder.writes_analysis_file() {
+        return make_element(FAKE_SINK);
+    }
     let sink = make_element(FILE_SINK)?;
     sink.set_property("location", path_to_location(output)?);
     sink.set_property("async", false);

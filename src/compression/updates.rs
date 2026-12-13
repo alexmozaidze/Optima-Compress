@@ -5,9 +5,7 @@ use crate::compress::EncodeError;
 use crate::feedback::append_feedback_message;
 
 use super::jobs::CompressionState;
-use super::ui_state::{
-    finish_job_rows, progress_job_row, reset_compressing_rows, start_job_rows,
-};
+use super::ui_state::{finish_job_rows, progress_job_row, reset_compressing_rows, start_job_rows};
 
 pub(super) struct JobUpdate {
     pub(super) id: u64,

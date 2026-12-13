@@ -102,17 +102,13 @@ pub(super) fn run_final_pass(
     if cancel.load(Ordering::Relaxed) {
         return Err(EncodeError::Cancelled);
     }
-    let (output_path, output_bytes) = job.files.finalize()?;
+    let output_path = job.files.finalize()?;
     if cancel.load(Ordering::Relaxed) {
         let _ = std::fs::remove_file(&output_path);
         return Err(EncodeError::Cancelled);
     }
 
-    Ok(EncodeReport {
-        output_path,
-        output_bytes,
-        analysis_bytes,
-    })
+    Ok(EncodeReport { output_path })
 }
 
 fn final_video_bitrate(

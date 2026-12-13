@@ -16,7 +16,8 @@ component AudioTrackContribution inherits Rectangle {
     changed revision => {
         let available = root.video.selected && root.track-index < root.video.audio-tracks.length;
         let enabled = available && root.video.audio-tracks[root.track-index].enabled;
-        let same-name = !available || root.video.audio-tracks[root.track-index].name == root.track-name;
+        let same-name = !available
+            || root.video.audio-tracks[root.track-index].name == root.track-name;
         root.reported(root.revision, available, enabled, same-name);
     }
 }
@@ -44,7 +45,9 @@ export component AudioTrackRow inherits Rectangle {
     property <int> available-count;
     property <int> enabled-count;
     property <int> name-mismatch-count;
-    property <string> name-summary: root.name-mismatch-count == 1 ? "2 different names" : "Different names";
+    property <string> name-summary: root.name-mismatch-count == 1
+        ? "2 different names"
+        : "Different names";
 
     changed selection-revision => {
         root.reported-count = 0;
@@ -79,11 +82,15 @@ export component AudioTrackRow inherits Rectangle {
         track-index: root.track-index;
         revision: root.contribution-revision;
         track-name: root.track-name;
-        reported(revision, available, enabled, same-name) => { root.report(revision, available, enabled, same-name); }
+        reported(revision, available, enabled, same-name) => {
+            root.report(revision, available, enabled, same-name);
+        }
     }
 
     accessible-role: checkbox;
-    accessible-label: root.names-differ ? "Different audio, track " + root.track-number : root.track-name;
+    accessible-label: root.names-differ
+        ? "Different audio, track " + root.track-number
+        : root.track-name;
     accessible-checkable: true;
     accessible-checked: root.enabled && !root.mixed;
     accessible-description: root.names-differ
@@ -112,7 +119,6 @@ export component AudioTrackRow inherits Rectangle {
             alignment: center;
             CheckSquare {
                 checked: root.enabled && !root.mixed;
-                interactive: false;
             }
         }
         Text {
@@ -130,7 +136,9 @@ export component AudioTrackRow inherits Rectangle {
             horizontal-stretch: 1;
 
             Text {
-                width: root.compact ? root.width - 76px : Math.max(0px, root.width - 87px - format-text.preferred-width);
+                width: root.compact
+                    ? root.width - 76px
+                    : Math.max(0px, root.width - 87px - format-text.preferred-width);
                 text: root.names-differ ? "Different audio" : root.track-name;
                 color: root.names-differ ? Theme.warning : Theme.text;
                 font-size: 1rem;
@@ -140,7 +148,9 @@ export component AudioTrackRow inherits Rectangle {
             }
             format-text := Text {
                 width: root.compact ? root.width - 76px : self.preferred-width;
-                text: root.names-differ ? (root.name-mismatch-count == 1 ? "2 names" : "Names differ") : root.track-info;
+                text: root.names-differ
+                    ? (root.name-mismatch-count == 1 ? "2 names" : "Names differ")
+                    : root.track-info;
                 color: root.names-differ ? Theme.warning : Theme.text-dim;
                 font-size: Theme.font-size-small;
                 wrap: word-wrap;

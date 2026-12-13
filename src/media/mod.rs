@@ -4,6 +4,10 @@ use gstreamer as gst;
 use gstreamer_pbutils::prelude::*;
 use gstreamer_pbutils::{Discoverer, DiscovererAudioInfo, DiscovererResult};
 
+mod error;
+
+pub use error::{InspectError, VideoError};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AudioTrack {
     pub name: String,
@@ -15,26 +19,26 @@ pub struct AudioTrack {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Utf8Path(PathBuf);
+pub struct Utf8Path(String);
 
 impl Utf8Path {
     pub fn from_path(path: &Path) -> Option<Self> {
-        path.to_str().map(|_| Self(path.to_path_buf()))
+        path.to_str().map(|path| Self(path.to_owned()))
     }
 
     pub fn as_path(&self) -> &Path {
-        &self.0
+        Path::new(&self.0)
     }
 
     pub fn as_str(&self) -> &str {
-        self.0.to_str().expect("Utf8Path holds a UTF-8 path")
+        &self.0
     }
 
     pub fn file_name(&self) -> &str {
         self.as_path()
             .file_name()
             .and_then(|name| name.to_str())
-            .unwrap_or_else(|| self.as_str())
+            .unwrap_or(self.as_str())
     }
 }
 
@@ -84,38 +88,6 @@ impl VideoFile {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum VideoError {
-    #[error("No video stream.")]
-    NotVideo,
-    #[error("Still images are not videos.")]
-    StillImage,
-    #[error("A required GStreamer plugin is missing.")]
-    MissingPlugins,
-    #[error("Checking this file timed out.")]
-    TimedOut,
-    #[error("Cannot read this file: File path is not valid UTF-8.")]
-    NonUtf8Path,
-    #[error("Cannot read this file: Not a regular file.")]
-    NotARegularFile,
-    #[error("Cannot read this file: {0}")]
-    Unreadable(#[source] std::io::Error),
-    #[error("Cannot read this file: {0}")]
-    Resource(#[source] gst::glib::Error),
-    #[error("Cannot inspect this media: {0:?}")]
-    Discovery(DiscovererResult),
-    #[error("Cannot inspect this media: {0}")]
-    DiscoveryError(#[source] gst::glib::Error),
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum InspectError {
-    #[error("Cannot initialize GStreamer: {0}")]
-    Init(#[source] gst::glib::Error),
-    #[error("Cannot create the media discoverer: {0}")]
-    Discoverer(#[source] gst::glib::Error),
-}
-
 #[derive(Debug)]
 pub struct RejectedFile {
     pub path: PathBuf,
@@ -133,8 +105,8 @@ pub fn inspect_files(paths: Vec<PathBuf>) -> Result<ImportBatch, InspectError> {
         return Ok(ImportBatch::default());
     }
     gst::init().map_err(InspectError::Init)?;
-    let discoverer = Discoverer::new(gst::ClockTime::from_seconds(10))
-        .map_err(InspectError::Discoverer)?;
+    let discoverer =
+        Discoverer::new(gst::ClockTime::from_seconds(10)).map_err(InspectError::Discoverer)?;
     let mut batch = ImportBatch::default();
     for path in paths {
         match inspect_file(&discoverer, &path) {
@@ -148,7 +120,9 @@ pub fn inspect_files(paths: Vec<PathBuf>) -> Result<ImportBatch, InspectError> {
 fn inspect_file(discoverer: &Discoverer, path: &Path) -> Result<VideoFile, VideoError> {
     let path = Utf8Path::from_path(path).ok_or(VideoError::NonUtf8Path)?;
     let metadata = std::fs::metadata(path.as_path()).map_err(VideoError::Unreadable)?;
-    if !metadata.is_file() { return Err(VideoError::NotARegularFile); }
+    if !metadata.is_file() {
+        return Err(VideoError::NotARegularFile);
+    }
     // NOTE: opening first reports an unreadable file directly instead of a later discovery error.
     std::fs::File::open(path.as_path()).map_err(VideoError::Unreadable)?;
     let absolute_path = path
@@ -164,7 +138,9 @@ fn inspect_file(discoverer: &Discoverer, path: &Path) -> Result<VideoFile, Video
         result => return Err(VideoError::Discovery(result)),
     }
     let streams = info.video_streams();
-    if streams.is_empty() { return Err(VideoError::NotVideo); }
+    if streams.is_empty() {
+        return Err(VideoError::NotVideo);
+    }
     if streams.iter().all(|stream| stream.is_image()) {
         return Err(VideoError::StillImage);
     }

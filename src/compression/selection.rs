@@ -33,7 +33,9 @@ pub(super) fn stop_selected(ui: &AppWindow, state: &CompressionState, action: Se
             changed |= reset_compressing_rows(ui, &source);
             continue;
         }
-        if action != SelectionAction::Delete { continue; }
+        if action != SelectionAction::Delete {
+            continue;
+        }
         let removed_below = selection
             .occurrences
             .iter()
@@ -67,10 +69,13 @@ fn selected_occurrences(ui: &AppWindow) -> HashMap<PathBuf, SelectedSource> {
         if !clip.selected {
             continue;
         }
-        let source_selection = selected.entry(row.source.clone()).or_insert_with(|| SelectedSource {
-            occurrences: HashSet::new(),
-            includes_compressing: false,
-        });
+        let source_selection =
+            selected
+                .entry(row.source.clone())
+                .or_insert_with(|| SelectedSource {
+                    occurrences: HashSet::new(),
+                    includes_compressing: false,
+                });
         source_selection.occurrences.insert(row.occurrence);
         source_selection.includes_compressing |= clip.state == ClipState::Compressing;
     }

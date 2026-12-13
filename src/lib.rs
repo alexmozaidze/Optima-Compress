@@ -18,39 +18,32 @@ mod test_support;
 #[cfg(feature = "test-clips")]
 pub mod test_clips;
 
-enum Compression {
-    Enabled,
-    #[cfg(feature = "test-clips")]
-    Disabled,
-}
-
 pub fn run_product() -> color_eyre::Result<()> {
-    run_window(|_| {}, Compression::Enabled)
+    run_window(|_| {}, open_compressor)
 }
 
 #[cfg(feature = "test-clips")]
 pub fn run_ui(seed: impl FnOnce(&AppWindow)) -> color_eyre::Result<()> {
-    run_window(seed, Compression::Disabled)
+    run_window(seed, |_| Ok(None))
+}
+
+fn open_compressor(ui: &AppWindow) -> color_eyre::Result<Option<compression::Compressor>> {
+    let output_directory = compress::default_output_directory()?;
+    let compressor = compression::Compressor::new(ui, output_directory)?;
+    compression::connect_compression(ui, &compressor);
+
+    Ok(Some(compressor))
 }
 
 fn run_window(
     seed: impl FnOnce(&AppWindow),
-    compression: Compression,
+    open_compressor: impl FnOnce(&AppWindow) -> color_eyre::Result<Option<compression::Compressor>>,
 ) -> color_eyre::Result<()> {
     let ui = AppWindow::new()?;
     seed(&ui);
     let importer = Importer::new(&ui)?;
     connect_host(&ui, &importer);
-    let compressor = match compression {
-        Compression::Enabled => {
-            let output_directory = compress::default_output_directory()?;
-            let compressor = compression::Compressor::new(&ui, output_directory)?;
-            compression::connect_compression(&ui, &compressor);
-            Some(compressor)
-        }
-        #[cfg(feature = "test-clips")]
-        Compression::Disabled => None,
-    };
+    let compressor = open_compressor(&ui)?;
 
     // NOTE: declared last so it joins the drop worker while the window's surface still exists.
     let _wayland_drop = drag_drop::guard();
@@ -61,6 +54,7 @@ fn run_window(
     }
     drag_drop::detach_wayland_drop();
     result?;
+
     Ok(())
 }
 

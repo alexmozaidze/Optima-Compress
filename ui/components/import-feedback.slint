@@ -9,12 +9,18 @@ export component ImportFeedback inherits Rectangle {
     in property <bool> busy;
     in property <length> height-limit;
 
-    property <string> feedback-text: root.busy
-        ? "Checking videos…"
-        : root.message + (root.message != "" && root.clipboard-message != "" ? "\n" : "") + root.clipboard-message;
+    pure function feedback-text() -> string {
+        if root.busy { return "Checking videos…"; }
+        let is_separated = root.message != "" && root.clipboard-message != "";
+        let separator = is_separated ? "\n" : "";
+        return root.message + separator + root.clipboard-message;
+    }
 
-    height: root.busy || root.feedback-text != ""
-        ? Math.min(root.height-limit, Math.max(Theme.compact-control-height, feedback-label.preferred-height) + 20px) : 0px;
+    property <length> feedback-content-height: Math.max(Theme.compact-control-height,
+        feedback-label.preferred-height) + 20px;
+    property <bool> has-feedback: root.busy || root.feedback-text() != "";
+
+    height: root.has-feedback ? Math.min(root.height-limit, root.feedback-content-height) : 0px;
     visible: self.height > 0px;
     clip: true;
     background: root.busy ? Theme.accent.with-alpha(0.08) : Theme.warning-surface;
@@ -22,7 +28,10 @@ export component ImportFeedback inherits Rectangle {
     feedback-scroll := ScrollView {
         x: Theme.video-list-inset;
         y: 10px;
-        width: Math.max(0px, root.width - 2 * Theme.video-list-inset - (root.busy ? 0px : dismiss-button.width + 12px));
+        width: Math.max(0px,
+            root.width
+                - 2 * Theme.video-list-inset
+                - (root.busy ? 0px : dismiss-button.width + 12px));
         height: Math.max(0px, root.height - 20px);
         horizontal-scrollbar-policy: always-off;
         vertical-scrollbar-policy: always-off;
@@ -34,7 +43,7 @@ export component ImportFeedback inherits Rectangle {
             y: 0px;
             width: Math.max(0px, feedback-scroll.visible-width - feedback-rail.width - 4px);
             height: self.preferred-height;
-            text: root.feedback-text;
+            text: root.feedback-text();
             color: root.busy ? Theme.text : Theme.warning;
             font-size: Theme.font-size-small;
             wrap: word-wrap;

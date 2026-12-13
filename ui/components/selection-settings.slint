@@ -1,20 +1,22 @@
 import { Theme } from "../theme.slint";
-import { AudioTrack, ClipData, EncodingField, EncodingConflicts, EncodingPresets } from "../clip-model.slint";
+import {
+    AudioTrack,
+    ClipData,
+    EncodingConflicts,
+    EncodingField,
+} from "../clip-model.slint";
 import { ScrollView } from "std-widgets.slint";
 import { ScrollRail } from "scroll-rail.slint";
 import { ClickFocusArea } from "primitives.slint";
-import { SegmentedBar } from "segmented-bar.slint";
-import { SharingPlatform } from "platform-icon.slint";
 import { AudioSection } from "audio-section.slint";
-import { SettingColumn, InlineLabel, InputGroup, NumberField, Reveal } from "setting-controls.slint";
-import { SettingGroup } from "setting-group.slint";
+import { SettingsOptions } from "settings-options.slint";
 
 export component SelectionSettings inherits Rectangle {
     in property <int> selected-count;
     in property <EncodingConflicts> conflicts;
     in property <[ClipData]> clips;
     in property <[AudioTrack]> audio-tracks;
-    // NOTE: the window's selection-revision is renamed to audio-revision here because it drives the audio rows.
+    // NOTE: selection-revision is renamed to audio-revision here because it drives the audio rows.
     in property <int> selection-revision;
     in property <bool> tablet;
     in property <bool> phone;
@@ -30,13 +32,19 @@ export component SelectionSettings inherits Rectangle {
     callback audio-edited(int, bool);
     out property <bool> audio-names-differ: root.audio-name-conflict-count > 0;
     // NOTE: extra audio rows and the warning scroll but never raise the menu's height limit.
-    out property <length> menu-height-limit: settings-content.min-height + root.top-border-height + root.content-fit-slack
-        - Math.max(0px, audio-section.rows-min-height - root.minimum-audio-height) - audio-section.warning-height;
+    out property <length> menu-height-limit: settings-content.min-height + root.top-border-height
+        + root.content-fit-slack - root.audio-overflow-height - audio-section.warning-height;
 
-    property <length> page-width: settings-scroll.visible-width - 32px;
-    property <length> setting-width: root.tablet ? root.page-width : (root.page-width - 22px) / 2;
     property <bool> editable: root.selected-count > 0;
     property <length> top-border-height: 1px;
+    property <int> minimum-audio-rows: 5;
+    property <length> audio-row-height: root.tablet
+        ? Theme.audio-row-height-stacked
+        : Theme.audio-row-height;
+    property <length> minimum-audio-height: root.minimum-audio-rows * root.audio-row-height
+        + (root.minimum-audio-rows - 1) * 1px;
+    property <length> audio-overflow-height: Math.max(0px,
+        audio-section.rows-min-height - root.minimum-audio-height);
     property <int> audio-revision;
     property <int> audio-name-conflict-count;
     property <int> reported-audio-rows;
@@ -45,18 +53,6 @@ export component SelectionSettings inherits Rectangle {
     property <length> scroll-content-height: settings-scroll.content-height;
     // NOTE: slack keeps content-height at or below the visible height despite fractional rounding.
     property <length> content-fit-slack: 1px;
-    property <int> minimum-audio-rows: 5;
-    property <length> audio-row-height: root.tablet ? Theme.audio-row-height-stacked : Theme.audio-row-height;
-    property <length> minimum-audio-height: root.minimum-audio-rows * root.audio-row-height
-        + (root.minimum-audio-rows - 1) * 1px;
-    property <length> reserved-custom-height: frame-rate-fields.height + (root.tablet
-        ? size-fields.height + resolution-fields.height : Math.max(size-fields.height, resolution-fields.height));
-    property <length> codec-row-base-height: root.tablet
-        ? codec-column.header-height + codec-bar.height + frame-rate-column.header-height + frame-rate-bar.height + codec-row.spacing
-        : Math.max(codec-column.header-height + codec-bar.height, frame-rate-column.header-height + frame-rate-bar.height);
-    property <length> size-resolution-row-base-height: root.tablet
-        ? size-column.header-height + size-bar.height + resolution-column.header-height + resolution-bar.height + size-resolution-row.spacing
-        : Math.max(size-column.header-height + size-bar.height, resolution-column.header-height + resolution-bar.height);
 
     // NOTE: the conflict count holds its previous value until every row has reported.
     changed selection-revision => {
@@ -74,8 +70,10 @@ export component SelectionSettings inherits Rectangle {
         let delta = warning - root.last-warning-height;
         root.last-warning-height = warning;
         if delta > 0px && settings-scroll.content-y < 0px {
-            let limit = Math.max(0px, settings-scroll.content-height - settings-scroll.visible-height);
-            settings-scroll.content-y = Math.max(-limit, Math.min(0px, settings-scroll.content-y - delta));
+            let limit = Math.max(0px,
+                settings-scroll.content-height - settings-scroll.visible-height);
+            settings-scroll.content-y = Math.max(-limit,
+                Math.min(0px, settings-scroll.content-y - delta));
         }
     }
 
@@ -88,10 +86,7 @@ export component SelectionSettings inherits Rectangle {
         }
     }
 
-    preferred-height: settings-content.padding-top + settings-content.padding-bottom + root.top-border-height
-        + root.codec-row-base-height + setting-row-gap.height + root.size-resolution-row-base-height
-        + root.reserved-custom-height + audio-section.heading-height + root.minimum-audio-height
-        + root.content-fit-slack;
+    preferred-height: settings-content.min-height + root.top-border-height + root.content-fit-slack;
     background: Theme.toolbar-bg;
     border-radius: 0px;
     clip: true;
@@ -127,163 +122,20 @@ export component SelectionSettings inherits Rectangle {
                 padding-bottom: 32px;
                 spacing: 0px;
 
-                codec-row := FlexboxLayout {
-                    width: root.page-width;
-                    flex-direction: root.tablet ? column : row;
-                    flex-wrap: no-wrap;
-                    spacing: 22px;
-
-                    codec-column := SettingColumn {
-                        width: root.setting-width;
-                        title: "CODEC";
-
-                        codec-bar := SegmentedBar {
-                            enabled: root.editable;
-                            vertical: root.phone;
-                            options: EncodingPresets.codec-labels;
-                            has-selection: root.editable && !root.conflicts.codec;
-                            selected: root.codec;
-                            selected-changed(index) => {
-                                root.codec = index;
-                                root.option-edited(EncodingField.codec);
-                            }
-                        }
-                    }
-                    frame-rate-column := SettingGroup {
-                        width: root.setting-width;
-                        title: "FPS";
-                        detail-width: frame-rate-fields.width;
-                        detail-header-height: frame-rate-bar.height;
-                        conflicting: root.conflicts.frame-rate;
-                        custom-option: EncodingPresets.is-custom-frame-rate(root.frame-rate);
-
-                        frame-rate-bar := SegmentedBar {
-                            enabled: root.editable;
-                            vertical: root.phone;
-                            attached-detail: frame-rate-column.is-custom;
-                            options: EncodingPresets.frame-rate-labels;
-                            has-selection: root.editable && !root.conflicts.frame-rate;
-                            selected: root.frame-rate;
-                            selected-changed(index) => {
-                                root.frame-rate = index;
-                                root.option-edited(EncodingField.frame-rate);
-                            }
-                        }
-                        frame-rate-reveal := Reveal {
-                            shown: frame-rate-column.is-custom;
-
-                            frame-rate-fields := InputGroup {
-                                focused: frame-rate-input.has-focus;
-
-                                frame-rate-input := NumberField {
-                                    enabled: root.editable;
-                                    read-only: !root.editable;
-                                    value <=> root.custom-frame-rate;
-                                    value-description: root.conflicts.custom-frame-rate ? "Mixed values" : "";
-                                    accessible-label: "Custom frames per second";
-                                    value-edited => { root.option-edited(EncodingField.custom-frame-rate); }
-                                }
-                                InlineLabel { text: "FPS"; }
-                            }
-                        }
-                    }
-                }
-                setting-row-gap := Rectangle { height: 14px; }
-
-                size-resolution-row := FlexboxLayout {
-                    width: root.page-width;
-                    flex-direction: root.tablet ? column : row;
-                    flex-wrap: no-wrap;
-                    spacing: 22px;
-
-                    size-column := SettingGroup {
-                        width: root.setting-width;
-                        title: "TARGET SIZE";
-                        detail-width: size-fields.width;
-                        detail-header-height: size-bar.height;
-                        conflicting: root.conflicts.size;
-                        custom-option: EncodingPresets.is-custom-size(root.size);
-
-                        size-bar := SegmentedBar {
-                            enabled: root.editable;
-                            vertical: root.phone;
-                            attached-detail: size-column.is-custom;
-                            options: EncodingPresets.size-labels;
-                            icons: [SharingPlatform.discord, SharingPlatform.gmail, SharingPlatform.whatsapp, SharingPlatform.none];
-                            has-selection: root.editable && !root.conflicts.size;
-                            selected: root.size;
-                            selected-changed(index) => {
-                                root.size = index;
-                                root.option-edited(EncodingField.size);
-                            }
-                        }
-                        size-reveal := Reveal {
-                            shown: size-column.is-custom;
-
-                            size-fields := InputGroup {
-                                focused: size-input.has-focus;
-
-                                size-input := NumberField {
-                                    enabled: root.editable;
-                                    read-only: !root.editable;
-                                    value <=> root.custom-size;
-                                    value-description: root.conflicts.custom-size ? "Mixed values" : "";
-                                    accessible-label: "Target size in megabytes";
-                                    value-edited => { root.option-edited(EncodingField.custom-size); }
-                                }
-                                InlineLabel { text: "MB"; }
-                            }
-                        }
-                    }
-                    resolution-column := SettingGroup {
-                        width: root.setting-width;
-                        title: "RESOLUTION";
-                        detail-width: resolution-fields.width;
-                        detail-header-height: resolution-bar.height;
-                        conflicting: root.conflicts.resolution;
-                        custom-option: EncodingPresets.is-custom-resolution(root.resolution);
-
-                        resolution-bar := SegmentedBar {
-                            enabled: root.editable;
-                            vertical: root.phone;
-                            attached-detail: resolution-column.is-custom;
-                            options: EncodingPresets.resolution-labels;
-                            has-selection: root.editable && !root.conflicts.resolution;
-                            selected: root.resolution;
-                            selected-changed(index) => {
-                                root.resolution = index;
-                                root.option-edited(EncodingField.resolution);
-                            }
-                        }
-                        resolution-reveal := Reveal {
-                            shown: resolution-column.is-custom;
-
-                            resolution-fields := InputGroup {
-                                focused: custom-width.has-focus || custom-height.has-focus;
-
-                                custom-width := NumberField {
-                                    enabled: root.editable;
-                                    read-only: !root.editable;
-                                    field-width: 54px;
-                                    value <=> root.custom-width;
-                                    value-description: root.conflicts.custom-width ? "Mixed values" : "";
-                                    accessible-label: "Width in pixels";
-                                    value-edited => { root.option-edited(EncodingField.custom-width); }
-                                }
-                                InlineLabel { text: "×"; }
-                                custom-height := NumberField {
-                                    enabled: root.editable;
-                                    read-only: !root.editable;
-                                    field-width: 54px;
-                                    value <=> root.custom-height;
-                                    value-description: root.conflicts.custom-height ? "Mixed values" : "";
-                                    accessible-label: "Height in pixels";
-                                    value-edited => { root.option-edited(EncodingField.custom-height); }
-                                }
-                                InlineLabel { text: "px"; }
-                            }
-                        }
-                    }
+                settings-options := SettingsOptions {
+                    editable: root.editable;
+                    conflicts: root.conflicts;
+                    tablet: root.tablet;
+                    phone: root.phone;
+                    codec <=> root.codec;
+                    frame-rate <=> root.frame-rate;
+                    custom-frame-rate <=> root.custom-frame-rate;
+                    size <=> root.size;
+                    custom-size <=> root.custom-size;
+                    resolution <=> root.resolution;
+                    custom-width <=> root.custom-width;
+                    custom-height <=> root.custom-height;
+                    option-edited(field) => { root.option-edited(field); }
                 }
                 audio-section := AudioSection {
                     audio-tracks: root.audio-tracks;
@@ -294,7 +146,9 @@ export component SelectionSettings inherits Rectangle {
                     minimum-audio-height: root.minimum-audio-height;
                     stacked: root.tablet;
                     audio-edited(index, enabled) => { root.audio-edited(index, enabled); }
-                    summary-reported(revision, names-differ) => { root.report-audio-summary(revision, names-differ); }
+                    summary-reported(revision, names-differ) => {
+                        root.report-audio-summary(revision, names-differ);
+                    }
                 }
             }
         }

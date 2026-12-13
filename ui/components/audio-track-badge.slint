@@ -7,7 +7,11 @@ export component AudioTrackBadge inherits Rectangle {
     in property <int> revision;
     callback reported(int, int, length);
 
-    property <length> diameter: Math.max(22px, number.preferred-width + 10px, number.preferred-height + 6px);
+    property <length> diameter: Math.max(
+        22px,
+        number.preferred-width + 10px,
+        number.preferred-height + 6px,
+    );
     property <bool> has-reported: false;
     property <int> reported-revision;
     property <int> reported-count;

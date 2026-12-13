@@ -1,9 +1,8 @@
 import { Theme } from "../theme.slint";
-import { ClickFocusArea, Tick } from "primitives.slint";
+import { Tick } from "primitives.slint";
 
 export component CheckSquare inherits Rectangle {
-    in-out property <bool> checked;
-    in property <bool> interactive: true;
+    in property <bool> checked;
 
     property <length> tick-extent: root.checked ? root.width : 0.1px;
 
@@ -20,10 +19,5 @@ export component CheckSquare inherits Rectangle {
 
     Tick {
         scale: root.tick-extent / root.width;
-    }
-
-    if interactive : ClickFocusArea {
-        mouse-cursor: pointer;
-        clicked => { root.checked = !root.checked; }
     }
 }

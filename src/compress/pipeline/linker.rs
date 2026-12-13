@@ -6,19 +6,9 @@ use gst::prelude::*;
 use gstreamer as gst;
 
 use super::elements::{
-    CAPS_FILTER,
-    QUEUE,
-    VIDEO_CONVERT,
-    VIDEO_RATE,
-    VIDEO_SCALE,
-    analysis_output_sink,
-    create_video_encoder,
-    link_audio_pad,
-    link_decode_pad,
-    link_discard_pad,
-    link_elements,
-    link_pads,
-    make_element,
+    CAPS_FILTER, QUEUE, VIDEO_CONVERT, VIDEO_RATE, VIDEO_SCALE, analysis_output_sink,
+    create_video_encoder, link_audio_pad, link_decode_pad, link_discard_pad, link_elements,
+    link_pads, make_element, source_pad,
 };
 use super::roles::{PadRole, fallback_role, matching_stream_role, media_kind};
 use super::{PassOutput, SelectedAudio, SignalState, pass_number, record_setup_error};
@@ -139,14 +129,10 @@ impl PadLinker {
                 let video_pad = mux
                     .request_pad_simple("video_0")
                     .ok_or(EncodeError::Mp4VideoTrack)?;
-                link_pads(
-                    encoder.static_pad("src").expect("encoder has src"),
-                    &video_pad,
-                )
+                link_pads(source_pad(encoder)?, &video_pad)
             }
             PassLink::Analysis => {
-                let sink =
-                    analysis_output_sink(self.options.encoder, &self.paths.analysis_output)?;
+                let sink = analysis_output_sink(self.options.encoder, &self.paths.analysis_output)?;
                 pipeline
                     .add(&sink)
                     .map_err(|source| EncodeError::AnalysisOutputAdd { source })?;

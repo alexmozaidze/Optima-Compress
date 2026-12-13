@@ -89,7 +89,10 @@ fn content_not_extension_decides_which_files_in_a_mixed_batch_are_videos() {
         );
     }
     let missing_error = rejection(&batch, &missing);
-    assert!(matches!(missing_error, VideoError::Unreadable(_)), "{missing_error:?}");
+    assert!(
+        matches!(missing_error, VideoError::Unreadable(_)),
+        "{missing_error:?}"
+    );
     let directory_error = rejection(&batch, &directory.path);
     assert!(
         matches!(directory_error, VideoError::NotARegularFile),
@@ -140,8 +143,7 @@ fn discovery_errors_map_to_user_facing_categories() {
         discovery_error(missing_plugin),
         VideoError::MissingPlugins
     ));
-    let codec_not_found =
-        gst::glib::Error::new(gst::StreamError::CodecNotFound, "Unknown codec");
+    let codec_not_found = gst::glib::Error::new(gst::StreamError::CodecNotFound, "Unknown codec");
     assert!(matches!(
         discovery_error(codec_not_found),
         VideoError::MissingPlugins
@@ -152,10 +154,7 @@ fn discovery_errors_map_to_user_facing_categories() {
         VideoError::NotVideo
     ));
     let resource = gst::glib::Error::new(gst::ResourceError::OpenRead, "Denied");
-    assert!(matches!(
-        discovery_error(resource),
-        VideoError::Resource(_)
-    ));
+    assert!(matches!(discovery_error(resource), VideoError::Resource(_)));
     let decode = gst::glib::Error::new(gst::StreamError::Decode, "Bad data");
     assert!(matches!(
         discovery_error(decode),

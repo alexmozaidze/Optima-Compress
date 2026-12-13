@@ -182,7 +182,7 @@ class AppWindowTests(unittest.TestCase):
     def selection_actions(self):
         handles = self.call(
             "find_elements_by_id", windowHandle=self.window,
-            elementsId="AppWindow::selection-actions",
+            elementsId="HeaderToolbar::selection-actions",
         ).get("elementHandles", [])
         if not handles:
             return {}
@@ -247,13 +247,13 @@ class AppWindowTests(unittest.TestCase):
             self.assertFalse(control.get("accessibleChecked", False), control)
         self.assertNotIn("No videos selected", self.labels())
         for bar in ["codec-bar", "frame-rate-bar", "size-bar", "resolution-bar"]:
-            self.assertEqual(self.checked_options(f"SelectionSettings::{bar}"), [])
+            self.assertEqual(self.checked_options(f"SettingsOptions::{bar}"), [])
 
     def value(self, identifier):
         return self.call("get_element_properties", elementHandle=self.find(identifier)).get("accessibleValue", "")
 
     def codec_highlight(self):
-        elements = self.call("get_element_tree", elementHandle=self.find("SelectionSettings::codec-bar"), maxElements=100)["elements"]
+        elements = self.call("get_element_tree", elementHandle=self.find("SettingsOptions::codec-bar"), maxElements=100)["elements"]
         pill = next(
             entry for entry in elements
             if any(item.get("id") == "SegmentedBar::selection-pill" for item in entry.get("typeNamesAndIds", []))
@@ -314,7 +314,7 @@ class AppWindowTests(unittest.TestCase):
 
     def assert_audio_menu_scrolling(self, expected_labels):
         self.scroll_settings(10000)
-        codec = self.find("SelectionSettings::codec-bar")
+        codec = self.find("SettingsOptions::codec-bar")
         audio = self.find("AudioSection::audio-list")
         rows = self.find("AudioSection::audio-rows")
         first = [control for control in self.menu_controls() if control.get("accessibleRole") == "Checkbox"]
@@ -396,7 +396,7 @@ class SelectionTests(AppWindowTests):
             for _ in range(2):
                 self.call(
                     "invoke_accessibility_action",
-                    elementHandle=self.find("AppWindow::add-touch"), action="Default_",
+                    elementHandle=self.find("HeaderToolbar::add-touch"), action="Default_",
                 )
                 self.assertTrue(any("Cannot open file chooser" in label for label in self.labels()))
                 self.click(self.find("ImportFeedback::dismiss-touch"))
@@ -414,7 +414,7 @@ class SelectionTests(AppWindowTests):
 
     def test_clear_is_accessible_and_its_default_action_clears(self):
         self.click(self.rows[0])
-        clear = self.find("AppWindow::clear-touch")
+        clear = self.find("HeaderToolbar::clear-touch")
         properties = self.call("get_element_properties", elementHandle=clear)
         self.assertEqual(properties.get("accessibleRole"), "Button")
         self.assertEqual(properties.get("accessibleLabel"), "Clear selection")
@@ -441,7 +441,7 @@ class SelectionTests(AppWindowTests):
         )
         self.click(self.rows[2], control=True)
         self.assert_selection_actions(*self.selection_action_names)
-        self.click(self.find("AppWindow::clear-touch"))
+        self.click(self.find("HeaderToolbar::clear-touch"))
         self.assertEqual(self.selection_action_labels(), [])
 
     def test_ctrl_a_selects_all_videos_and_plain_a_does_not(self):
@@ -452,19 +452,19 @@ class SelectionTests(AppWindowTests):
         self.assertEqual(self.selected(), [False, False, False])
 
     def test_select_all_button_selects_every_video(self):
-        self.click(self.find("AppWindow::select-all-touch"))
+        self.click(self.find("HeaderToolbar::select-all-touch"))
         self.assertEqual(self.selected(), [True, True, True])
         self.assertIn("3 of 3 videos selected", self.labels())
         self.assertEqual(self.selection_action_labels(), self.selection_action_names)
 
     def test_escape_clears_selection_after_settings_take_focus(self):
         self.click(self.rows[0])
-        self.choose("SelectionSettings::codec-bar", "Quality (AV1)")
+        self.choose("SettingsOptions::codec-bar", "Quality (AV1)")
         self.call("dispatch_key_event", windowHandle=self.window, text="\u001b")
         self.assertEqual(self.selected(), [False, False, False])
         self.click(self.rows[0])
-        self.choose("SelectionSettings::size-bar", "Custom")
-        self.click(self.find("SelectionSettings::size-input"))
+        self.choose("SettingsOptions::size-bar", "Custom")
+        self.click(self.find("SettingsOptions::size-input"))
         self.call("dispatch_key_event", windowHandle=self.window, text="\u001b")
         self.assertEqual(self.selected(), [False, False, False])
         self.click(self.rows[0])
@@ -472,10 +472,10 @@ class SelectionTests(AppWindowTests):
 
     def test_mixed_segment_options_announce_mixed_values(self):
         self.click(self.rows[0])
-        self.choose("SelectionSettings::codec-bar", "Quality (AV1)")
+        self.choose("SettingsOptions::codec-bar", "Quality (AV1)")
         self.click(self.rows[1], control=True)
         elements = self.call(
-            "get_element_tree", elementHandle=self.find("SelectionSettings::codec-bar"), maxElements=100,
+            "get_element_tree", elementHandle=self.find("SettingsOptions::codec-bar"), maxElements=100,
         )["elements"]
         radios = [element for element in elements if element.get("accessibleRole") == "RadioButton"]
         self.assertTrue(radios)
@@ -484,28 +484,28 @@ class SelectionTests(AppWindowTests):
     def test_invalid_numeric_drafts_do_not_replace_clip_options(self):
         self.click(self.rows[0])
         for bar in ["frame-rate-bar", "size-bar", "resolution-bar"]:
-            self.choose(f"SelectionSettings::{bar}", "Custom")
+            self.choose(f"SettingsOptions::{bar}", "Custom")
         for identifier in ["frame-rate-input", "size-input", "custom-width", "custom-height"]:
-            field = self.find(f"SelectionSettings::{identifier}")
+            field = self.find(f"SettingsOptions::{identifier}")
             for value in ["abc", "-5", "0", "", "inf", "NaN", "1e999"]:
                 with self.subTest(field=identifier, value=value):
                     self.call("set_element_value", elementHandle=field, value=value)
                     self.assert_encoding(self.rows[0], "H.264", "1920 × 1080", "8 MB", "60 FPS")
                     properties = self.call("get_element_properties", elementHandle=field)
                     self.assertEqual(properties.get("accessibleDescription"), "Enter a positive, finite number.")
-        self.call("set_element_value", elementHandle=self.find("SelectionSettings::frame-rate-input"), value="59.94")
-        self.call("set_element_value", elementHandle=self.find("SelectionSettings::size-input"), value="16")
+        self.call("set_element_value", elementHandle=self.find("SettingsOptions::frame-rate-input"), value="59.94")
+        self.call("set_element_value", elementHandle=self.find("SettingsOptions::size-input"), value="16")
         self.assert_encoding(self.rows[0], "H.264", "1920 × 1080", "16 MB", "59.94 FPS")
 
     def test_deselected_empty_custom_field_does_not_announce_a_validation_error(self):
         self.click(self.rows[0])
-        self.choose("SelectionSettings::size-bar", "Custom")
-        self.call("set_element_value", elementHandle=self.find("SelectionSettings::size-input"), value="16")
+        self.choose("SettingsOptions::size-bar", "Custom")
+        self.call("set_element_value", elementHandle=self.find("SettingsOptions::size-input"), value="16")
         self.click(self.rows[1])
-        self.choose("SelectionSettings::size-bar", "Custom")
-        self.call("set_element_value", elementHandle=self.find("SelectionSettings::size-input"), value="24")
+        self.choose("SettingsOptions::size-bar", "Custom")
+        self.call("set_element_value", elementHandle=self.find("SettingsOptions::size-input"), value="24")
         self.click(self.rows[0], control=True)
-        field = self.find("SelectionSettings::size-input")
+        field = self.find("SettingsOptions::size-input")
         mixed = self.call("get_element_properties", elementHandle=field)
         self.assertEqual(mixed.get("accessibleValue", ""), "")
         self.assertEqual(mixed.get("accessibleDescription"), "Mixed values")
@@ -517,26 +517,26 @@ class SelectionTests(AppWindowTests):
     def test_frame_rate_sits_to_the_right_of_codec(self):
         self.click(self.rows[0])
         self.scroll_settings(10000)
-        codec = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::codec-bar"))
-        frame_rate = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::frame-rate-bar"))
+        codec = self.call("get_element_properties", elementHandle=self.find("SettingsOptions::codec-bar"))
+        frame_rate = self.call("get_element_properties", elementHandle=self.find("SettingsOptions::frame-rate-bar"))
         self.assertAlmostEqual(codec["absolutePosition"]["y"], frame_rate["absolutePosition"]["y"], delta=1)
         self.assertGreater(frame_rate["absolutePosition"]["x"], codec["absolutePosition"].get("x", 0) + codec["size"]["width"])
-        self.assertEqual(self.checked_options("SelectionSettings::frame-rate-bar"), ["60"])
+        self.assertEqual(self.checked_options("SettingsOptions::frame-rate-bar"), ["60"])
 
     def test_frame_rate_edits_persist_per_video_and_only_share_the_edited_field(self):
         self.click(self.rows[0])
         panel = self.find("AppWindow::settings-panel")
         initial = self.call("get_element_properties", elementHandle=panel)
-        self.choose("SelectionSettings::frame-rate-bar", "15")
-        self.assertEqual(self.checked_options("SelectionSettings::frame-rate-bar"), ["15"])
+        self.choose("SettingsOptions::frame-rate-bar", "15")
+        self.assertEqual(self.checked_options("SettingsOptions::frame-rate-bar"), ["15"])
         self.click(self.rows[1])
-        self.assertEqual(self.checked_options("SelectionSettings::frame-rate-bar"), ["60"])
+        self.assertEqual(self.checked_options("SettingsOptions::frame-rate-bar"), ["60"])
         self.click(self.rows[0], control=True)
-        self.assertEqual(self.checked_options("SelectionSettings::frame-rate-bar"), [])
-        self.choose("SelectionSettings::codec-bar", "Quality (AV1)")
-        self.assertEqual(self.checked_options("SelectionSettings::frame-rate-bar"), [])
-        self.choose("SelectionSettings::frame-rate-bar", "Custom")
-        self.call("set_element_value", elementHandle=self.find("SelectionSettings::frame-rate-input"), value="45")
+        self.assertEqual(self.checked_options("SettingsOptions::frame-rate-bar"), [])
+        self.choose("SettingsOptions::codec-bar", "Quality (AV1)")
+        self.assertEqual(self.checked_options("SettingsOptions::frame-rate-bar"), [])
+        self.choose("SettingsOptions::frame-rate-bar", "Custom")
+        self.call("set_element_value", elementHandle=self.find("SettingsOptions::frame-rate-input"), value="45")
         self.click(self.rows[0])
         shown = self.call("get_element_properties", elementHandle=panel)
         self.assertEqual(shown["size"]["width"], initial["size"]["width"])
@@ -544,25 +544,25 @@ class SelectionTests(AppWindowTests):
             shown["absolutePosition"]["y"] + shown["size"]["height"],
             initial["absolutePosition"]["y"] + initial["size"]["height"], delta=1,
         )
-        self.assertEqual(self.checked_options("SelectionSettings::frame-rate-bar"), ["Custom"])
-        self.assertEqual(self.value("SelectionSettings::frame-rate-input"), "45")
-        self.call("set_element_value", elementHandle=self.find("SelectionSettings::frame-rate-input"), value="48")
+        self.assertEqual(self.checked_options("SettingsOptions::frame-rate-bar"), ["Custom"])
+        self.assertEqual(self.value("SettingsOptions::frame-rate-input"), "45")
+        self.call("set_element_value", elementHandle=self.find("SettingsOptions::frame-rate-input"), value="48")
         self.click(self.rows[1], control=True)
-        self.assertEqual(self.checked_options("SelectionSettings::frame-rate-bar"), ["Custom"])
-        self.assertEqual(self.value("SelectionSettings::frame-rate-input"), "")
-        self.choose("SelectionSettings::size-bar", "25 MB")
-        self.assertEqual(self.value("SelectionSettings::frame-rate-input"), "")
+        self.assertEqual(self.checked_options("SettingsOptions::frame-rate-bar"), ["Custom"])
+        self.assertEqual(self.value("SettingsOptions::frame-rate-input"), "")
+        self.choose("SettingsOptions::size-bar", "25 MB")
+        self.assertEqual(self.value("SettingsOptions::frame-rate-input"), "")
         self.click(self.rows[0])
-        self.assertEqual(self.value("SelectionSettings::frame-rate-input"), "48")
+        self.assertEqual(self.value("SettingsOptions::frame-rate-input"), "48")
         self.click(self.rows[1])
-        self.assertEqual(self.value("SelectionSettings::frame-rate-input"), "45")
-        self.choose("SelectionSettings::frame-rate-bar", "60")
-        self.assertEqual(self.checked_options("SelectionSettings::frame-rate-bar"), ["60"])
-        self.click(self.find("AppWindow::clear-touch"))
+        self.assertEqual(self.value("SettingsOptions::frame-rate-input"), "45")
+        self.choose("SettingsOptions::frame-rate-bar", "60")
+        self.assertEqual(self.checked_options("SettingsOptions::frame-rate-bar"), ["60"])
+        self.click(self.find("HeaderToolbar::clear-touch"))
         self.assert_no_segmented_selection()
         self.click(self.rows[0])
-        self.assertEqual(self.checked_options("SelectionSettings::frame-rate-bar"), ["Custom"])
-        self.assertEqual(self.value("SelectionSettings::frame-rate-input"), "48")
+        self.assertEqual(self.checked_options("SettingsOptions::frame-rate-bar"), ["Custom"])
+        self.assertEqual(self.value("SettingsOptions::frame-rate-input"), "48")
 
     def test_delete_action_removes_only_selected_videos(self):
         toolbar = self.find("AppWindow::selection-toolbar")
@@ -645,7 +645,7 @@ class SelectionTests(AppWindowTests):
     def test_selection_actions_share_the_toolbar_row(self):
         self.click(self.rows[1])
         toolbar = self.find("AppWindow::selection-toolbar")
-        actions = self.find("AppWindow::selection-actions")
+        actions = self.find("HeaderToolbar::selection-actions")
         toolbar_bounds = self.call("get_element_properties", elementHandle=toolbar)
         action_bounds = self.call("get_element_properties", elementHandle=actions)
         videos = self.call("get_element_properties", elementHandle=self.find("AppWindow::video-list"))
@@ -662,14 +662,14 @@ class SelectionTests(AppWindowTests):
         panel = self.find("AppWindow::settings-panel")
         self.assertNotIn("1 of 3 videos selected", self.labels(panel))
         self.assertNotIn("Changes apply only to selected videos", self.labels())
-        self.click(self.find("AppWindow::clear-touch"))
+        self.click(self.find("HeaderToolbar::clear-touch"))
         self.assert_no_segmented_selection()
 
     def test_populated_list_never_shows_the_empty_notice(self):
         self.assertNotIn("No videos selected", self.labels())
         self.click(self.rows[0])
         self.assertNotIn("No videos selected", self.labels())
-        self.click(self.find("AppWindow::clear-touch"))
+        self.click(self.find("HeaderToolbar::clear-touch"))
         self.assert_no_segmented_selection()
 
     def test_deselection_dims_settings_without_hiding_or_resizing_them(self):
@@ -679,7 +679,7 @@ class SelectionTests(AppWindowTests):
         self.assertAlmostEqual(self.call("get_element_properties", elementHandle=scroll)["computedOpacity"], 0.45)
         self.click(self.rows[0])
         self.assertEqual(self.call("get_element_properties", elementHandle=scroll)["computedOpacity"], 1)
-        self.click(self.find("AppWindow::clear-touch"))
+        self.click(self.find("HeaderToolbar::clear-touch"))
         self.assertAlmostEqual(self.call("get_element_properties", elementHandle=scroll)["computedOpacity"], 0.45)
         self.assert_no_segmented_selection()
         shown = self.call("get_element_properties", elementHandle=panel)
@@ -695,11 +695,11 @@ class SelectionTests(AppWindowTests):
             ("resolution-bar", "1080p"),
         ]
         for bar, label in options:
-            self.choose(f"SelectionSettings::{bar}", label)
+            self.choose(f"SettingsOptions::{bar}", label)
         for method in ["clear-button", "escape", "control-click"]:
             with self.subTest(method=method):
                 if method == "clear-button":
-                    self.click(self.find("AppWindow::clear-touch"))
+                    self.click(self.find("HeaderToolbar::clear-touch"))
                 elif method == "escape":
                     self.call("dispatch_key_event", windowHandle=self.window, text="\u001b")
                 else:
@@ -707,7 +707,7 @@ class SelectionTests(AppWindowTests):
                 self.assert_no_segmented_selection()
                 self.click(self.rows[0])
                 for bar, label in options:
-                    self.assertEqual(self.checked_options(f"SelectionSettings::{bar}"), [label])
+                    self.assertEqual(self.checked_options(f"SettingsOptions::{bar}"), [label])
 
     def test_keyboard_activation_keeps_video_row_focus(self):
         for key in [" ", "\n"]:
@@ -754,12 +754,12 @@ class SelectionTests(AppWindowTests):
         self.assertEqual(shown.get("absolutePosition", {}).get("x", 0), 0)
         self.assertEqual(shown["size"]["width"], window["size"]["width"])
         self.assert_no_segmented_selection()
-        self.assertFalse(self.call("find_elements_by_id", windowHandle=self.window, elementsId="AppWindow::clear-touch").get("elementHandles", []))
+        self.assertFalse(self.call("find_elements_by_id", windowHandle=self.window, elementsId="HeaderToolbar::clear-touch").get("elementHandles", []))
         for label in ["CODEC", "TARGET SIZE", "RESOLUTION", "AUDIO"]:
             self.assertIn(label, self.labels())
-        self.choose("SelectionSettings::codec-bar", "Quality (AV1)")
+        self.choose("SettingsOptions::codec-bar", "Quality (AV1)")
         self.click(self.rows[0])
-        self.assertEqual(self.checked_options("SelectionSettings::codec-bar"), ["Compatibility (H.264)"])
+        self.assertEqual(self.checked_options("SettingsOptions::codec-bar"), ["Compatibility (H.264)"])
 
     def test_selection_enables_custom_fields_and_keeps_the_menu_anchored(self):
         panel = self.find("AppWindow::settings-panel")
@@ -771,10 +771,10 @@ class SelectionTests(AppWindowTests):
         self.assertEqual(shown["size"], initial["size"])
         scroll = self.find("SelectionSettings::settings-scroll")
         self.assertEqual(self.call("get_element_properties", elementHandle=scroll)["computedOpacity"], 1)
-        self.choose("SelectionSettings::size-bar", "Custom")
-        self.choose("SelectionSettings::resolution-bar", "Custom")
-        fields = [self.find(f"SelectionSettings::{identifier}") for identifier in ["size-input", "custom-width", "custom-height"]]
-        self.click(self.find("AppWindow::clear-touch"))
+        self.choose("SettingsOptions::size-bar", "Custom")
+        self.choose("SettingsOptions::resolution-bar", "Custom")
+        fields = [self.find(f"SettingsOptions::{identifier}") for identifier in ["size-input", "custom-width", "custom-height"]]
+        self.click(self.find("HeaderToolbar::clear-touch"))
         self.assertEqual(self.selected(), [False, False, False])
         self.assertEqual(self.find("AppWindow::settings-panel"), panel)
         self.assert_no_segmented_selection()
@@ -790,7 +790,7 @@ class SelectionTests(AppWindowTests):
             self.assertFalse(self.call("get_element_properties", elementHandle=field).get("accessibleReadOnly", False))
         for control in self.menu_controls():
             self.assertTrue(control.get("accessibleEnabled", False), control)
-        self.call("set_element_value", elementHandle=self.find("SelectionSettings::size-input"), value="16")
+        self.call("set_element_value", elementHandle=self.find("SettingsOptions::size-input"), value="16")
         self.assert_encoding(self.rows[0], "H.264", "1920 × 1080", "16 MB")
         self.assert_encoding(self.rows[1], "H.264", "720p", "20 MB")
 
@@ -883,7 +883,7 @@ class SelectionTests(AppWindowTests):
 
     def test_clear_button_and_escape(self):
         self.click(self.rows[0])
-        self.click(self.find("AppWindow::clear-touch"))
+        self.click(self.find("HeaderToolbar::clear-touch"))
         self.assertEqual(self.selected(), [False, False, False])
         self.click(self.rows[1])
         self.call("dispatch_key_event", windowHandle=self.window, text="\u001b")
@@ -892,63 +892,63 @@ class SelectionTests(AppWindowTests):
     def test_edits_only_change_selected_videos_and_survive_deselection(self):
         self.click(self.rows[0])
         self.click(self.rows[2], control=True)
-        self.choose("SelectionSettings::codec-bar", "Quality (AV1)")
-        self.choose("SelectionSettings::size-bar", "Custom")
-        self.call("set_element_value", elementHandle=self.find("SelectionSettings::size-input"), value="12")
+        self.choose("SettingsOptions::codec-bar", "Quality (AV1)")
+        self.choose("SettingsOptions::size-bar", "Custom")
+        self.call("set_element_value", elementHandle=self.find("SettingsOptions::size-input"), value="12")
         self.assert_encoding(self.rows[0], "AV1", "720p", "12 MB")
         self.assert_encoding(self.rows[1], "H.264", "720p", "20 MB")
         self.assert_encoding(self.rows[2], "AV1", "720p", "12 MB")
         self.click(self.rows[1])
         self.click(self.rows[2], control=True)
-        self.assertEqual(self.checked_options("SelectionSettings::codec-bar"), [])
-        self.assertEqual(self.checked_options("SelectionSettings::resolution-bar"), ["720p"])
-        self.choose("SelectionSettings::resolution-bar", "1080p")
+        self.assertEqual(self.checked_options("SettingsOptions::codec-bar"), [])
+        self.assertEqual(self.checked_options("SettingsOptions::resolution-bar"), ["720p"])
+        self.choose("SettingsOptions::resolution-bar", "1080p")
         self.assert_encoding(self.rows[0], "AV1", "720p", "12 MB")
         self.assert_encoding(self.rows[1], "H.264", "1080p", "20 MB")
         self.assert_encoding(self.rows[2], "AV1", "1080p", "12 MB")
 
     def test_conflicting_segments_are_unselected_without_clearing_shared_settings(self):
         self.click(self.rows[0])
-        self.choose("SelectionSettings::codec-bar", "Quality (AV1)")
-        self.choose("SelectionSettings::size-bar", "25 MB")
-        self.choose("SelectionSettings::resolution-bar", "1080p")
+        self.choose("SettingsOptions::codec-bar", "Quality (AV1)")
+        self.choose("SettingsOptions::size-bar", "25 MB")
+        self.choose("SettingsOptions::resolution-bar", "1080p")
         self.click(self.rows[1], control=True)
         for bar in ["codec-bar", "size-bar", "resolution-bar"]:
-            self.assertEqual(self.checked_options(f"SelectionSettings::{bar}"), [])
+            self.assertEqual(self.checked_options(f"SettingsOptions::{bar}"), [])
         self.click(self.rows[2], control=True)
         for bar in ["codec-bar", "size-bar", "resolution-bar"]:
-            self.assertEqual(self.checked_options(f"SelectionSettings::{bar}"), [])
+            self.assertEqual(self.checked_options(f"SettingsOptions::{bar}"), [])
         self.click(self.rows[2], control=True)
         self.assert_encoding(self.rows[0], "AV1", "1080p", "25 MB")
         self.assert_encoding(self.rows[1], "H.264", "720p", "20 MB")
-        self.choose("SelectionSettings::codec-bar", "Compatibility (H.264)")
-        self.assertEqual(self.checked_options("SelectionSettings::codec-bar"), ["Compatibility (H.264)"])
-        self.assertEqual(self.checked_options("SelectionSettings::size-bar"), [])
-        self.assertEqual(self.checked_options("SelectionSettings::resolution-bar"), [])
+        self.choose("SettingsOptions::codec-bar", "Compatibility (H.264)")
+        self.assertEqual(self.checked_options("SettingsOptions::codec-bar"), ["Compatibility (H.264)"])
+        self.assertEqual(self.checked_options("SettingsOptions::size-bar"), [])
+        self.assertEqual(self.checked_options("SettingsOptions::resolution-bar"), [])
         self.click(self.rows[1], control=True)
-        self.assertEqual(self.checked_options("SelectionSettings::size-bar"), ["25 MB"])
-        self.assertEqual(self.checked_options("SelectionSettings::resolution-bar"), ["1080p"])
+        self.assertEqual(self.checked_options("SettingsOptions::size-bar"), ["25 MB"])
+        self.assertEqual(self.checked_options("SettingsOptions::resolution-bar"), ["1080p"])
         self.click(self.rows[1])
-        self.assertEqual(self.checked_options("SelectionSettings::size-bar"), ["20 MB"])
-        self.assertEqual(self.checked_options("SelectionSettings::resolution-bar"), ["720p"])
+        self.assertEqual(self.checked_options("SettingsOptions::size-bar"), ["20 MB"])
+        self.assertEqual(self.checked_options("SettingsOptions::resolution-bar"), ["720p"])
 
     def test_matching_segments_remain_selected_in_a_mixed_selection(self):
         self.click(self.rows[2])
-        self.choose("SelectionSettings::codec-bar", "Quality (AV1)")
+        self.choose("SettingsOptions::codec-bar", "Quality (AV1)")
         self.click(self.rows[0], control=True)
-        self.assertEqual(self.checked_options("SelectionSettings::codec-bar"), [])
-        self.assertEqual(self.checked_options("SelectionSettings::size-bar"), ["20 MB"])
-        self.assertEqual(self.checked_options("SelectionSettings::resolution-bar"), ["720p"])
+        self.assertEqual(self.checked_options("SettingsOptions::codec-bar"), [])
+        self.assertEqual(self.checked_options("SettingsOptions::size-bar"), ["20 MB"])
+        self.assertEqual(self.checked_options("SettingsOptions::resolution-bar"), ["720p"])
 
     def test_highlight_appears_at_selected_option_after_mixed_selection(self):
         self.click(self.rows[0])
-        self.choose("SelectionSettings::codec-bar", "Quality (AV1)")
+        self.choose("SettingsOptions::codec-bar", "Quality (AV1)")
         self.click(self.rows[1], control=True)
         deadline = time.monotonic() + 2
         while self.codec_highlight()[0].get("computedOpacity", 0) > 0:
             self.assertLess(time.monotonic(), deadline, "Mixed selection highlight did not disappear")
             time.sleep(0.02)
-        self.choose("SelectionSettings::codec-bar", "Compatibility (H.264)")
+        self.choose("SettingsOptions::codec-bar", "Compatibility (H.264)")
         pill, selected = self.codec_highlight()
         self.assertIsNotNone(selected)
         self.assertAlmostEqual(self.horizontal_center(pill), self.horizontal_center(selected), delta=1)
@@ -957,7 +957,7 @@ class SelectionTests(AppWindowTests):
         self.click(self.rows[0])
         pill, selected = self.codec_highlight()
         self.wait_for_opacity(pill["handle"], 1)
-        self.choose("SelectionSettings::codec-bar", "Quality (AV1)")
+        self.choose("SettingsOptions::codec-bar", "Quality (AV1)")
         pill, selected = self.codec_highlight()
         self.assertIsNotNone(selected)
         self.assertGreater(abs(self.horizontal_center(pill) - self.horizontal_center(selected)), 1)
@@ -970,23 +970,23 @@ class SelectionTests(AppWindowTests):
     def test_conflicting_custom_values_are_blank_and_edits_preserve_other_values(self):
         self.click(self.rows[0])
         self.click(self.rows[1], control=True)
-        self.choose("SelectionSettings::size-bar", "Custom")
-        self.choose("SelectionSettings::resolution-bar", "Custom")
+        self.choose("SettingsOptions::size-bar", "Custom")
+        self.choose("SettingsOptions::resolution-bar", "Custom")
         self.click(self.rows[0])
         for identifier, value in [("size-input", "12"), ("custom-width", "1280"), ("custom-height", "720")]:
-            self.call("set_element_value", elementHandle=self.find(f"SelectionSettings::{identifier}"), value=value)
+            self.call("set_element_value", elementHandle=self.find(f"SettingsOptions::{identifier}"), value=value)
         self.click(self.rows[1], control=True)
-        self.assertEqual(self.checked_options("SelectionSettings::size-bar"), ["Custom"])
-        self.assertEqual(self.checked_options("SelectionSettings::resolution-bar"), ["Custom"])
+        self.assertEqual(self.checked_options("SettingsOptions::size-bar"), ["Custom"])
+        self.assertEqual(self.checked_options("SettingsOptions::resolution-bar"), ["Custom"])
         for identifier in ["size-input", "custom-width", "custom-height"]:
-            self.assertEqual(self.value(f"SelectionSettings::{identifier}"), "")
-        self.call("set_element_value", elementHandle=self.find("SelectionSettings::custom-width"), value="1600")
-        self.assertEqual(self.value("SelectionSettings::custom-width"), "1600")
-        self.assertEqual(self.value("SelectionSettings::custom-height"), "")
+            self.assertEqual(self.value(f"SettingsOptions::{identifier}"), "")
+        self.call("set_element_value", elementHandle=self.find("SettingsOptions::custom-width"), value="1600")
+        self.assertEqual(self.value("SettingsOptions::custom-width"), "1600")
+        self.assertEqual(self.value("SettingsOptions::custom-height"), "")
         self.assert_encoding(self.rows[0], "H.264", "1600 × 720", "12 MB")
         self.assert_encoding(self.rows[1], "H.264", "1600 × 1080", "8 MB")
-        self.call("set_element_value", elementHandle=self.find("SelectionSettings::size-input"), value="16")
-        self.call("set_element_value", elementHandle=self.find("SelectionSettings::custom-height"), value="900")
+        self.call("set_element_value", elementHandle=self.find("SettingsOptions::size-input"), value="16")
+        self.call("set_element_value", elementHandle=self.find("SettingsOptions::custom-height"), value="900")
         for row in self.rows[:2]:
             self.assert_encoding(row, "H.264", "1600 × 900", "16 MB")
 
@@ -1017,7 +1017,7 @@ class SelectionTests(AppWindowTests):
         self.click(self.rows[1])
         self.assertTrue(self.audio_tracks())
         self.assertGreater(self.call("get_element_properties", elementHandle=audio)["size"]["height"], empty["size"]["height"])
-        self.click(self.find("AppWindow::clear-touch"))
+        self.click(self.find("HeaderToolbar::clear-touch"))
         self.assertIn("AUDIO", self.labels())
         self.assert_no_segmented_selection()
 
@@ -1032,7 +1032,7 @@ class SelectionTests(AppWindowTests):
         self.click(self.rows[0])
         audio = self.find("AudioSection::audio-list")
         for bar in ["frame-rate-bar", "size-bar", "resolution-bar"]:
-            self.choose(f"SelectionSettings::{bar}", "Custom")
+            self.choose(f"SettingsOptions::{bar}", "Custom")
             size = self.call("get_element_properties", elementHandle=audio)["size"]
             self.assertAlmostEqual(size["height"], 5 * AUDIO_ROW_HEIGHT + 4, delta=0.1)
 
@@ -1071,10 +1071,10 @@ class SelectionTests(AppWindowTests):
         for row in self.rows[1:]:
             self.click(row)
             self.scroll_settings(10000)
-            resolution = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::resolution-bar"))
+            resolution = self.call("get_element_properties", elementHandle=self.find("SettingsOptions::resolution-bar"))
             scroll = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::settings-scroll"))
             self.scroll_settings(scroll["absolutePosition"]["y"] - resolution["absolutePosition"]["y"])
-            resolution = self.call("get_element_properties", elementHandle=self.find("SelectionSettings::resolution-bar"))
+            resolution = self.call("get_element_properties", elementHandle=self.find("SettingsOptions::resolution-bar"))
             track = next(control for control in self.menu_controls() if control.get("accessibleRole") == "Checkbox")
             gap = track["absolutePosition"]["y"] - resolution["absolutePosition"]["y"] - resolution["size"]["height"]
             measurements.append((track["size"]["height"], gap))
@@ -1090,7 +1090,7 @@ class SelectionTests(AppWindowTests):
         self.assertTrue(self.audio_track("Party chat")["accessibleChecked"])
         self.assertNotEqual(self.audio_track("Party chat").get("accessibleDescription"), "Mixed values")
         self.click(self.audio_track("Music")["handle"])
-        self.choose("SelectionSettings::codec-bar", "Quality (AV1)")
+        self.choose("SettingsOptions::codec-bar", "Quality (AV1)")
         self.click(self.rows[0])
         self.assertEqual(self.audio_tracks(), [])
         self.click(self.rows[2])
@@ -1521,12 +1521,12 @@ class FooterTests(ViewerTests):
 
     def test_footer_shows_per_video_custom_frame_rates(self):
         self.click(self.rows[0])
-        self.choose("SelectionSettings::frame-rate-bar", "Custom")
-        self.call("set_element_value", elementHandle=self.find("SelectionSettings::frame-rate-input"), value="48")
+        self.choose("SettingsOptions::frame-rate-bar", "Custom")
+        self.call("set_element_value", elementHandle=self.find("SettingsOptions::frame-rate-input"), value="48")
         self.assert_encoding(self.rows[0], "H.264", "720p", "20 MB", "48 FPS")
         self.assert_encoding(self.rows[1], "H.264", "720p", "20 MB", "60 FPS")
         self.click(self.rows[1], control=True)
-        self.choose("SelectionSettings::frame-rate-bar", "30")
+        self.choose("SettingsOptions::frame-rate-bar", "30")
         for row in self.rows[:2]:
             self.assert_encoding(row, "H.264", "720p", "20 MB", "30 FPS")
         self.assert_encoding(self.rows[2], "H.264", "720p", "20 MB", "60 FPS")
@@ -1643,8 +1643,8 @@ class MenuHeightTests(FooterResponsiveTests):
     expected_size = {"width": 1141, "height": 1100}
 
     def wait_for_reveal(self, reveal_id, fields_id):
-        reveal = self.find(f"SelectionSettings::{reveal_id}")
-        fields = self.call("get_element_properties", elementHandle=self.find(f"SelectionSettings::{fields_id}"))
+        reveal = self.find(f"SettingsOptions::{reveal_id}")
+        fields = self.call("get_element_properties", elementHandle=self.find(f"SettingsOptions::{fields_id}"))
         expected_height = fields["size"]["height"]
         self.assertGreater(expected_height, 0)
         deadline = time.monotonic() + 2
@@ -1699,7 +1699,7 @@ class MenuHeightTests(FooterResponsiveTests):
             ("size-bar", "size-reveal", "size-fields"),
             ("resolution-bar", "resolution-reveal", "resolution-fields"),
         ]:
-            self.choose(f"SelectionSettings::{bar}", "Custom")
+            self.choose(f"SettingsOptions::{bar}", "Custom")
             self.wait_for_reveal(reveal, fields)
         expanded = self.expand_menu()
         self.assert_menu_matches_content_limit()

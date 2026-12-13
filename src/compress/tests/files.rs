@@ -13,10 +13,10 @@ fn finalizing_never_overwrites_and_derives_suffixes_from_the_source_stem() {
     let temporary_output = files.temporary_output.clone();
     std::fs::write(&temporary_output, b"encoded").expect("write temporary output");
 
-    let (output_path, output_bytes) = files.finalize().expect("finalize output");
+    let output_path = files.finalize().expect("finalize output");
 
     assert_eq!(output_path, output_directory.join("clip-3.mp4"));
-    assert_eq!(output_bytes, 7);
+    assert_eq!(std::fs::metadata(&output_path).unwrap().len(), 7);
     assert_eq!(std::fs::read(&output_path).unwrap(), b"encoded");
     assert_eq!(
         std::fs::read(output_directory.join("clip.mp4")).unwrap(),

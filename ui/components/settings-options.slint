@@ -1,0 +1,217 @@
+import { Theme } from "../theme.slint";
+import {
+    EncodingConflicts,
+    EncodingField,
+    EncodingPresets,
+} from "../clip-model.slint";
+import { SegmentedBar } from "segmented-bar.slint";
+import { SharingPlatform } from "platform-icon.slint";
+import {
+    InlineLabel,
+    InputGroup,
+    NumberField,
+    Reveal,
+    SettingColumn,
+} from "setting-controls.slint";
+import { SettingGroup } from "setting-group.slint";
+
+export component SettingsOptions inherits Rectangle {
+    in property <bool> editable;
+    in property <EncodingConflicts> conflicts;
+    in property <bool> tablet;
+    in property <bool> phone;
+    in-out property <int> codec;
+    in-out property <int> frame-rate;
+    in-out property <string> custom-frame-rate;
+    in-out property <int> size;
+    in-out property <string> custom-size;
+    in-out property <int> resolution;
+    in-out property <string> custom-width;
+    in-out property <string> custom-height;
+    callback option-edited(EncodingField);
+
+    property <length> setting-width: root.tablet ? root.width : (root.width - 22px) / 2;
+
+    height: options-content.min-height;
+    vertical-stretch: 0;
+
+    options-content := VerticalLayout {
+        spacing: 0px;
+
+        codec-row := FlexboxLayout {
+            width: root.width;
+            flex-direction: root.tablet ? column : row;
+            flex-wrap: no-wrap;
+            spacing: 22px;
+
+            codec-column := SettingColumn {
+                width: root.setting-width;
+                title: "CODEC";
+
+                codec-bar := SegmentedBar {
+                    enabled: root.editable;
+                    vertical: root.phone;
+                    options: EncodingPresets.codec-labels;
+                    has-selection: root.editable && !root.conflicts.codec;
+                    selected: root.codec;
+                    selected-changed(index) => {
+                        root.codec = index;
+                        root.option-edited(EncodingField.codec);
+                    }
+                }
+            }
+            frame-rate-column := SettingGroup {
+                width: root.setting-width;
+                title: "FPS";
+                detail-width: frame-rate-fields.width;
+                detail-header-height: frame-rate-bar.height;
+                conflicting: root.conflicts.frame-rate;
+                custom-option: EncodingPresets.is-custom-frame-rate(root.frame-rate);
+
+                frame-rate-bar := SegmentedBar {
+                    enabled: root.editable;
+                    vertical: root.phone;
+                    attached-detail: frame-rate-column.is-custom;
+                    options: EncodingPresets.frame-rate-labels;
+                    has-selection: root.editable && !root.conflicts.frame-rate;
+                    selected: root.frame-rate;
+                    selected-changed(index) => {
+                        root.frame-rate = index;
+                        root.option-edited(EncodingField.frame-rate);
+                    }
+                }
+                frame-rate-reveal := Reveal {
+                    shown: frame-rate-column.is-custom;
+
+                    frame-rate-fields := InputGroup {
+                        focused: frame-rate-input.has-focus;
+
+                        frame-rate-input := NumberField {
+                            enabled: root.editable;
+                            read-only: !root.editable;
+                            value <=> root.custom-frame-rate;
+                            value-description: root.conflicts.custom-frame-rate
+                                ? "Mixed values"
+                                : "";
+                            accessible-label: "Custom frames per second";
+                            value-edited => {
+                                root.option-edited(EncodingField.custom-frame-rate);
+                            }
+                        }
+                        InlineLabel { text: "FPS"; }
+                    }
+                }
+            }
+        }
+        setting-row-gap := Rectangle { height: 14px; }
+
+        size-resolution-row := FlexboxLayout {
+            width: root.width;
+            flex-direction: root.tablet ? column : row;
+            flex-wrap: no-wrap;
+            spacing: 22px;
+
+            size-column := SettingGroup {
+                width: root.setting-width;
+                title: "TARGET SIZE";
+                detail-width: size-fields.width;
+                detail-header-height: size-bar.height;
+                conflicting: root.conflicts.size;
+                custom-option: EncodingPresets.is-custom-size(root.size);
+
+                size-bar := SegmentedBar {
+                    enabled: root.editable;
+                    vertical: root.phone;
+                    attached-detail: size-column.is-custom;
+                    options: EncodingPresets.size-labels;
+                    icons: [
+                        SharingPlatform.discord,
+                        SharingPlatform.gmail,
+                        SharingPlatform.whatsapp,
+                        SharingPlatform.none,
+                    ];
+                    has-selection: root.editable && !root.conflicts.size;
+                    selected: root.size;
+                    selected-changed(index) => {
+                        root.size = index;
+                        root.option-edited(EncodingField.size);
+                    }
+                }
+                size-reveal := Reveal {
+                    shown: size-column.is-custom;
+
+                    size-fields := InputGroup {
+                        focused: size-input.has-focus;
+
+                        size-input := NumberField {
+                            enabled: root.editable;
+                            read-only: !root.editable;
+                            value <=> root.custom-size;
+                            value-description: root.conflicts.custom-size ? "Mixed values" : "";
+                            accessible-label: "Target size in megabytes";
+                            value-edited => {
+                                root.option-edited(EncodingField.custom-size);
+                            }
+                        }
+                        InlineLabel { text: "MB"; }
+                    }
+                }
+            }
+            resolution-column := SettingGroup {
+                width: root.setting-width;
+                title: "RESOLUTION";
+                detail-width: resolution-fields.width;
+                detail-header-height: resolution-bar.height;
+                conflicting: root.conflicts.resolution;
+                custom-option: EncodingPresets.is-custom-resolution(root.resolution);
+
+                resolution-bar := SegmentedBar {
+                    enabled: root.editable;
+                    vertical: root.phone;
+                    attached-detail: resolution-column.is-custom;
+                    options: EncodingPresets.resolution-labels;
+                    has-selection: root.editable && !root.conflicts.resolution;
+                    selected: root.resolution;
+                    selected-changed(index) => {
+                        root.resolution = index;
+                        root.option-edited(EncodingField.resolution);
+                    }
+                }
+                resolution-reveal := Reveal {
+                    shown: resolution-column.is-custom;
+
+                    resolution-fields := InputGroup {
+                        focused: custom-width.has-focus || custom-height.has-focus;
+
+                        custom-width := NumberField {
+                            enabled: root.editable;
+                            read-only: !root.editable;
+                            field-width: 54px;
+                            value <=> root.custom-width;
+                            value-description: root.conflicts.custom-width ? "Mixed values" : "";
+                            accessible-label: "Width in pixels";
+                            value-edited => {
+                                root.option-edited(EncodingField.custom-width);
+                            }
+                        }
+                        InlineLabel { text: "×"; }
+                        custom-height := NumberField {
+                            enabled: root.editable;
+                            read-only: !root.editable;
+                            field-width: 54px;
+                            value <=> root.custom-height;
+                            value-description: root.conflicts.custom-height
+                                ? "Mixed values"
+                                : "";
+                            accessible-label: "Height in pixels";
+                            value-edited => {
+                                root.option-edited(EncodingField.custom-height);
+                            }
+                        }
+                        InlineLabel { text: "px"; }
+                    }
+                }
+            }
+        }
+    }
+}

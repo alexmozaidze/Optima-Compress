@@ -121,13 +121,7 @@ pub(super) fn queue_selected(
         if !is_queued {
             continue;
         }
-        let audio_stream_indices = match enabled_audio_indices(&clip) {
-            Ok(streams) => streams,
-            Err(error) => {
-                append_feedback_message(ui, format!("{}: {error}", clip.file_name));
-                continue;
-            }
-        };
+        let audio_stream_indices = enabled_audio_indices(&clip);
         if let Some((first, first_audio)) = queued_by_source.get(&source) {
             let uses_different_settings =
                 first.options != clip.options || *first_audio != audio_stream_indices;
@@ -135,7 +129,8 @@ pub(super) fn queue_selected(
                 append_feedback_message(
                     ui,
                     format!(
-                        "{}: another row for this file is already queued; it uses that row's settings.",
+                        "{}: another row for this file is already queued; it uses that row's \
+                         settings.",
                         clip.file_name
                     ),
                 );

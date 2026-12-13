@@ -5,20 +5,12 @@ use slint::{Model, SharedString, VecModel};
 use super::rows::{ActiveRow, SourceRows, active_row};
 use crate::{AppWindow, ClipData, ClipState};
 
-#[derive(Debug, thiserror::Error)]
-pub(super) enum AudioSelectionError {
-    #[error("An enabled audio track has no valid source stream index.")]
-    InvalidStreamIndex,
-}
-
-pub(super) fn enabled_audio_indices(clip: &ClipData) -> Result<Vec<usize>, AudioSelectionError> {
+pub(super) fn enabled_audio_indices(clip: &ClipData) -> Vec<usize> {
     clip.audio_tracks
         .iter()
-        .filter(|track| track.enabled)
-        .map(|track| {
-            usize::try_from(track.stream_index)
-                .map_err(|_| AudioSelectionError::InvalidStreamIndex)
-        })
+        .enumerate()
+        .filter(|(_, track)| track.enabled)
+        .map(|(index, _)| index)
         .collect()
 }
 

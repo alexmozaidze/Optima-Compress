@@ -74,7 +74,9 @@ export component EncodingFooter inherits GridLayout {
             }
         }
         audio-state := Text {
-            text: root.enabled-audio-count > 0 ? "" : root.audio-tracks.length == 0 ? "No audio" : "Off";
+            text: root.enabled-audio-count > 0
+                ? ""
+                : root.audio-tracks.length == 0 ? "No audio" : "Off";
             color: Theme.text-dim;
             font-size: Theme.font-size-caption;
         }

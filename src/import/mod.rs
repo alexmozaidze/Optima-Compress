@@ -37,7 +37,9 @@ impl Importer {
     }
 
     pub(crate) fn import_files(&self, files: Vec<PathBuf>) {
-        if files.is_empty() { return; }
+        if files.is_empty() {
+            return;
+        }
         let Some(ui) = self.ui.upgrade() else { return };
         if self.pending_batches.fetch_add(1, Ordering::Relaxed) == 0 {
             ui.set_import_message(SharedString::default());
@@ -90,7 +92,9 @@ fn complete_import(ui: &AppWindow, result: Result<ImportBatch, InspectError>) {
 }
 
 fn append_clips(ui: &AppWindow, files: &[VideoFile]) {
-    if files.is_empty() { return; }
+    if files.is_empty() {
+        return;
+    }
     let options = ui.get_default_options();
     let new_clips: Vec<ClipData> = files
         .iter()

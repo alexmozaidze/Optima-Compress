@@ -14,7 +14,10 @@ fn custom_resolutions_below_the_encoder_minimum_are_rejected() {
     too_small.custom_width = "10".into();
     too_small.custom_height = "10".into();
     let error = dimensions(&too_small).expect_err("10x10 is too small");
-    assert!(matches!(error, EncodeError::ResolutionTooSmall), "{error:?}");
+    assert!(
+        matches!(error, EncodeError::ResolutionTooSmall),
+        "{error:?}"
+    );
     assert_eq!(
         error.to_string(),
         "Invalid compression options: The selected resolution is too small."
@@ -31,10 +34,7 @@ fn custom_resolutions_below_the_encoder_minimum_are_rejected() {
     let mut sixteen = encoding_options("1");
     sixteen.custom_width = "16".into();
     sixteen.custom_height = "16".into();
-    assert_eq!(
-        dimensions(&sixteen).expect("16x16 is supported"),
-        (16, 16)
-    );
+    assert_eq!(dimensions(&sixteen).expect("16x16 is supported"), (16, 16));
 
     let mut supported = encoding_options("1");
     supported.custom_width = "32".into();

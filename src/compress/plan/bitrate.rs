@@ -20,12 +20,12 @@ pub(in crate::compress) struct BitrateBudget {
     pub audio_track_count: usize,
 }
 
-pub(in crate::compress) fn bitrate_plan(
-    budget: BitrateBudget,
-) -> Result<BitratePlan, EncodeError> {
+pub(in crate::compress) fn bitrate_plan(budget: BitrateBudget) -> Result<BitratePlan, EncodeError> {
     let is_target_usable = budget.target_mebibytes.is_finite() && budget.target_mebibytes > 0.0;
     if !is_target_usable {
-        return Err(EncodeError::OptionNotPositiveFinite { field: "target size" });
+        return Err(EncodeError::OptionNotPositiveFinite {
+            field: "target size",
+        });
     }
     let is_duration_usable = budget.duration_seconds.is_finite() && budget.duration_seconds > 0.0;
     if !is_duration_usable {

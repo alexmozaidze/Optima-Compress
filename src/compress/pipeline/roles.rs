@@ -24,7 +24,9 @@ pub(in crate::compress) fn matching_stream_role(
     stream_id: Option<&str>,
 ) -> Option<PadRole> {
     let stream_id = stream_id?;
-    if video_stream_id == Some(stream_id) { return Some(PadRole::Video); }
+    if video_stream_id == Some(stream_id) {
+        return Some(PadRole::Video);
+    }
     audio
         .iter()
         .position(|track| track.stream_id.as_deref() == Some(stream_id))

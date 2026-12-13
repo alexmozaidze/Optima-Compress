@@ -4,7 +4,9 @@ use slint::Model;
 
 use crate::AppWindow;
 use crate::import::Importer;
-use crate::test_support::{TestDirectory, run_scenario, run_until, write_video_with_two_audio_tracks};
+use crate::test_support::{
+    TestDirectory, run_scenario, run_until, write_video_with_two_audio_tracks,
+};
 
 mod drops;
 #[cfg(target_os = "linux")]

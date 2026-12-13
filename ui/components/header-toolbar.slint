@@ -1,0 +1,112 @@
+import { Theme } from "../theme.slint";
+import { SelectionActionButton } from "selection-action-button.slint";
+import { ToolbarButton } from "toolbar-button.slint";
+
+export component HeaderToolbar inherits Rectangle {
+    in property <int> selected-count;
+    in property <int> video-count;
+    in property <int> selected-waiting-count;
+    in property <int> selected-compressing-count;
+    in property <int> selected-finished-count;
+    in property <bool> compact-actions;
+    callback clear-requested;
+    callback select-all-requested;
+    callback add-videos-requested;
+    callback compress-requested;
+    callback cancel-requested;
+    callback copy-requested;
+    callback delete-requested;
+
+    height: toolbar-content.min-height;
+    clip: true;
+    background: Theme.toolbar-bg;
+
+    pure function summary() -> string {
+        if root.video-count == 0 { return "No videos yet"; }
+        if root.video-count == 1 && root.selected-count == 0 { return "1 video"; }
+        if root.selected-count > 0 {
+            let noun = root.video-count == 1 ? "video" : "videos";
+            return root.selected-count + " of " + root.video-count + " " + noun + " selected";
+        }
+        return root.video-count + " videos";
+    }
+
+    toolbar-content := HorizontalLayout {
+        padding-left: Theme.video-list-inset;
+        padding-right: Theme.video-list-inset;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 8px;
+
+        selection-summary := Text {
+            min-width: 0px;
+            preferred-width: 0px;
+            horizontal-stretch: 1;
+            text: root.summary();
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.selected-count > 0 : clear-touch := ToolbarButton {
+            label: "Clear";
+            accessible-name: "Clear selection";
+            activated => { root.clear-requested(); }
+        }
+
+        if root.selected-count > 0 : selection-actions := HorizontalLayout {
+            spacing: 8px;
+
+            SelectionActionButton {
+                icon: @image-url("../icons/compress.svg");
+                tint: Theme.accent;
+                label: "Compress";
+                accessible-name: "Compress selected videos";
+                enabled: root.selected-waiting-count > 0;
+                icon-only: root.compact-actions;
+                activated => { root.compress-requested(); }
+            }
+            SelectionActionButton {
+                icon: @image-url("../icons/close.svg");
+                tint: Theme.text-dim;
+                label: "Cancel";
+                accessible-name: "Cancel selected videos";
+                enabled: root.selected-compressing-count > 0;
+                icon-only: root.compact-actions;
+                activated => { root.cancel-requested(); }
+            }
+            SelectionActionButton {
+                icon: @image-url("../icons/copy.svg");
+                tint: Theme.success;
+                label: "Copy";
+                accessible-name: "Copy selected videos";
+                enabled: root.selected-finished-count > 0;
+                icon-only: root.compact-actions;
+                activated => { root.copy-requested(); }
+            }
+            SelectionActionButton {
+                icon: @image-url("../icons/trash.svg");
+                tint: Theme.danger;
+                label: "Delete";
+                accessible-name: "Delete selected videos";
+                enabled: root.selected-count > 0;
+                icon-only: root.compact-actions;
+                activated => { root.delete-requested(); }
+            }
+        }
+
+        if root.selected-count == 0 && root.video-count > 0 : select-all-touch := ToolbarButton {
+            label: "Select all";
+            accessible-name: "Select all videos";
+            activated => { root.select-all-requested(); }
+        }
+
+        if root.selected-count == 0 : add-touch := ToolbarButton {
+            label: "Add videos";
+            accessible-name: "Add videos";
+            activated => { root.add-videos-requested(); }
+        }
+    }
+}

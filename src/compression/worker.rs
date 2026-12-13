@@ -43,11 +43,41 @@ pub(super) fn run_worker(
     // NOTE: the loop ends when every sender is gone, which happens only while the process exits.
     for command in receiver {
         match command {
-            // TODO: catch the encode unwind and send a failure update, or a panicked job stays stuck.
-            Command::Start(job) => run_job(job, &updates, &output_directory),
+            Command::Start(job) => run_supervised_job(job, &updates, &output_directory),
             Command::Shutdown => break,
         }
     }
+}
+
+fn run_supervised_job(job: StartJob, updates: &Sender<JobUpdate>, output_directory: &Path) {
+    let id = job.id;
+    let source = job.request.source.clone();
+    supervise(id, source, updates, || {
+        run_job(job, updates, output_directory);
+    });
+}
+
+fn supervise(id: u64, source: PathBuf, updates: &Sender<JobUpdate>, run: impl FnOnce()) {
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
+    let panic_payload = match outcome {
+        Ok(()) => return,
+        Err(payload) => payload,
+    };
+    let kind = UpdateKind::Failed(EncodeError::WorkerPanic {
+        message: panic_message(panic_payload),
+    });
+    let _ = send_update(updates, JobUpdate { id, source, kind });
+}
+
+fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        return (*message).to_owned();
+    }
+    if let Some(message) = payload.downcast_ref::<String>() {
+        return message.clone();
+    }
+
+    String::from("panic with a non-string payload")
 }
 
 fn run_job(job: StartJob, updates: &Sender<JobUpdate>, output_directory: &Path) {
@@ -140,4 +170,46 @@ pub(super) fn cancel_discarding_output(control: &JobControl) {
 
 fn send_update(updates: &Sender<JobUpdate>, update: JobUpdate) -> bool {
     updates.send(update).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::mpsc;
+
+    use super::{UpdateKind, supervise};
+    use crate::compress::EncodeError;
+
+    #[test]
+    fn a_panicked_job_reports_a_named_failure() {
+        let (sender, receiver) = mpsc::channel();
+        let source = PathBuf::from("/videos/clip.mkv");
+        supervise(7, source.clone(), &sender, || panic!("encoder exploded"));
+
+        let update = receiver.try_recv().expect("the panic must be reported");
+        assert_eq!(update.id, 7);
+        assert_eq!(update.source, source);
+        let UpdateKind::Failed(error) = update.kind else {
+            panic!("a panicked job must fail, not finish");
+        };
+        assert!(
+            matches!(error, EncodeError::WorkerPanic { .. }),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            "Compression failed: The encode job stopped unexpectedly: encoder exploded"
+        );
+    }
+
+    #[test]
+    fn a_job_that_returns_reports_no_extra_update() {
+        let (sender, receiver) = mpsc::channel();
+        supervise(7, PathBuf::from("/videos/clip.mkv"), &sender, || {});
+
+        assert!(
+            receiver.try_recv().is_err(),
+            "supervision must not report a job that returned"
+        );
+    }
 }

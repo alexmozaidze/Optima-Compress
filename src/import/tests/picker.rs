@@ -62,9 +62,7 @@ pub(super) fn cancelled_and_failed_pickers_report_feedback(fixture: &ImportFixtu
     let failure = PickerError::Failed(ashpd::Error::NoResponse);
     let expected_message =
         format!("Previous rejection.\nFile chooser closed unexpectedly.\n{failure}");
-    sender
-        .send(Err(failure))
-        .expect("deliver chooser failure");
+    sender.send(Err(failure)).expect("deliver chooser failure");
     poll_picker(ui, importer, &pending, &timer);
     assert!(pending.borrow().is_none());
     assert!(!timer.running());

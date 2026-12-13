@@ -1,5 +1,10 @@
 import { ClipRow } from "clip-row.slint";
-import { EncodingOptions, EncodingField, SelectionRequest, SelectionOperation } from "../clip-model.slint";
+import {
+    EncodingField,
+    EncodingOptions,
+    SelectionOperation,
+    SelectionRequest,
+} from "../clip-model.slint";
 
 export component SelectableClip inherits ClipRow {
     in property <int> index;
@@ -143,7 +148,9 @@ export component SelectableClip inherits ClipRow {
                 root.pointer-pressed(root.index, position, event.modifiers);
                 root.focus-row();
             }
-            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left { root.pointer-released(); }
+            let is_release = event.kind == PointerEventKind.up
+                && event.button == PointerEventButton.left;
+            if is_release { root.pointer-released(); }
             if event.kind == PointerEventKind.cancel { root.pointer-cancelled(); }
         }
         moved => {

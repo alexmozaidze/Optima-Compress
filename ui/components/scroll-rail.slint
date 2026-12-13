@@ -11,7 +11,9 @@ export component ScrollRail inherits Rectangle {
     property <length> thumb-length: Math.min(root.travel,
         Math.max(32px, root.travel * root.visible-height / Math.max(root.content-height, 1px)));
     property <length> drag-range: root.travel - root.thumb-length;
-    property <length> thumb-offset: root.maximum > 0px ? root.drag-range * (-root.content-y / root.maximum) : 0px;
+    property <length> thumb-offset: root.maximum > 0px
+        ? root.drag-range * (-root.content-y / root.maximum)
+        : 0px;
     property <length> drag-y;
     property <length> drag-content-y;
 
@@ -23,7 +25,9 @@ export component ScrollRail inherits Rectangle {
         width: root.width;
         height: root.thumb-length;
         border-radius: self.width / 2;
-        background: touch.pressed ? Theme.accent-hover : touch.has-hover ? Theme.accent : Theme.outline;
+        background: touch.pressed
+            ? Theme.accent-hover
+            : touch.has-hover ? Theme.accent : Theme.outline;
 
         animate background { duration: 120ms; }
     }
@@ -45,7 +49,8 @@ export component ScrollRail inherits Rectangle {
 
         scroll-event(event) => {
             if (event.delta-y != 0) {
-                root.content-y = Math.max(-root.maximum, Math.min(0px, root.content-y + event.delta-y));
+                root.content-y = Math.max(-root.maximum,
+                    Math.min(0px, root.content-y + event.delta-y));
                 return accept;
             }
             reject

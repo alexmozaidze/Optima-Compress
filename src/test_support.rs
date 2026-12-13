@@ -130,36 +130,46 @@ impl Drop for TestDirectory {
 
 pub fn write_video(path: &Path) {
     write_media(
-        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 ! vp8enc ! matroskamux ! filesink name=output",
+        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 \
+         ! vp8enc ! matroskamux ! filesink name=output",
         path,
     );
 }
 
 pub fn write_video_with_audio(path: &Path) {
     write_media(
-        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 ! vp8enc ! matroskamux name=mux ! filesink name=output audiotestsrc num-buffers=3 ! audio/x-raw,rate=44100,channels=1 ! vorbisenc ! mux.",
+        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 \
+         ! vp8enc ! matroskamux name=mux ! filesink name=output \
+         audiotestsrc num-buffers=3 ! audio/x-raw,rate=44100,channels=1 ! vorbisenc ! mux.",
         path,
     );
 }
 
 pub fn write_video_with_two_audio_tracks(path: &Path) {
     write_media(
-        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 ! vp8enc ! matroskamux name=mux ! filesink name=output audiotestsrc num-buffers=3 ! audio/x-raw,rate=44100,channels=1 ! vorbisenc ! mux. audiotestsrc num-buffers=3 ! audio/x-raw,rate=48000,channels=2 ! vorbisenc ! mux.",
+        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 \
+         ! vp8enc ! matroskamux name=mux ! filesink name=output \
+         audiotestsrc num-buffers=3 ! audio/x-raw,rate=44100,channels=1 ! vorbisenc ! mux. \
+         audiotestsrc num-buffers=3 ! audio/x-raw,rate=48000,channels=2 ! vorbisenc ! mux.",
         path,
     );
 }
 
 pub fn write_compression_video(path: &Path) {
-    // NOTE: 32x32 survives the 16x16 output cap and 1800 frames leave the cancel test a progress window.
+    // NOTE: 32x32 survives the 16x16 cap and 1800 frames leave the cancel test a progress window.
     write_media(
-        "videotestsrc num-buffers=1800 ! video/x-raw,width=32,height=32,framerate=30/1 ! vp8enc ! matroskamux ! filesink name=output",
+        "videotestsrc num-buffers=1800 ! video/x-raw,width=32,height=32,framerate=30/1 \
+         ! vp8enc ! matroskamux ! filesink name=output",
         path,
     );
 }
 
 pub fn write_compression_video_with_two_audio_tracks(path: &Path) {
     write_media(
-        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 ! vp8enc ! matroskamux name=mux ! filesink name=output audiotestsrc num-buffers=200 ! audio/x-raw,rate=44100,channels=1 ! vorbisenc ! mux. audiotestsrc num-buffers=200 ! audio/x-raw,rate=48000,channels=2 ! vorbisenc ! mux.",
+        "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 \
+         ! vp8enc ! matroskamux name=mux ! filesink name=output \
+         audiotestsrc num-buffers=200 ! audio/x-raw,rate=44100,channels=1 ! vorbisenc ! mux. \
+         audiotestsrc num-buffers=200 ! audio/x-raw,rate=48000,channels=2 ! vorbisenc ! mux.",
         path,
     );
 }
@@ -173,7 +183,8 @@ pub fn write_audio(path: &Path) {
 
 pub fn write_image(path: &Path) {
     write_media(
-        "videotestsrc num-buffers=1 ! video/x-raw,width=16,height=16 ! pngenc ! filesink name=output",
+        "videotestsrc num-buffers=1 ! video/x-raw,width=16,height=16 ! pngenc \
+         ! filesink name=output",
         path,
     );
 }

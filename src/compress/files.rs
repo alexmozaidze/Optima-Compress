@@ -68,10 +68,7 @@ impl JobFiles {
         Ok(total)
     }
 
-    pub(super) fn finalize(mut self) -> Result<(PathBuf, u64), EncodeError> {
-        let output_bytes = std::fs::metadata(&self.temporary_output)
-            .map_err(|source| EncodeError::ReadOutput { source })?
-            .len();
+    pub(super) fn finalize(mut self) -> Result<PathBuf, EncodeError> {
         let mut attempt = 1;
         loop {
             let destination = match attempt {
@@ -83,7 +80,7 @@ impl JobFiles {
             match publish(&self.temporary_output, &destination) {
                 Ok(()) => {
                     let _ = std::fs::remove_file(&self.temporary_output);
-                    return Ok((destination, output_bytes));
+                    return Ok(destination);
                 }
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => attempt += 1,
                 Err(error) => {

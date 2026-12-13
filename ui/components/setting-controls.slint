@@ -117,7 +117,9 @@ export component NumberField inherits TextInput {
     callback value-edited;
     property <float> number: root.value.to-float();
     // NOTE: subtracting a non-finite number from itself yields NaN, not zero.
-    property <bool> valid-number: root.value.is-float() && root.number > 0 && root.number - root.number == 0;
+    property <bool> valid-number: root.value.is-float()
+        && root.number > 0
+        && root.number - root.number == 0;
 
     edited => {
         if root.valid-number {

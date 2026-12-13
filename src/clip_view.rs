@@ -26,7 +26,6 @@ pub(crate) fn clip_from_video(video: &VideoFile, options: &EncodingOptions) -> C
             name: track.name.clone().into(),
             info: audio_track_info(track).into(),
             enabled: index == 0,
-            stream_index: i32::try_from(index).expect("audio track index fits in i32"),
         })
         .collect();
     ClipData {

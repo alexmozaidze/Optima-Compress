@@ -1,4 +1,4 @@
-// NOTE: no console window for Windows release builds started from a file manager. Ignored elsewhere.
+// NOTE: hides the console window of a Windows release build started from a file manager.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() -> color_eyre::Result<()> {

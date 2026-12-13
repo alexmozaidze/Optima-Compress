@@ -74,12 +74,13 @@ pub(super) fn run_pass(
     progress: &mut dyn FnMut(u8, f32),
 ) -> Result<(), EncodeError> {
     let (pipeline, signals) = build_pipeline(spec)?;
+    let bus = pipeline.bus().ok_or(EncodeError::PipelineBus)?;
     pipeline
         .set_state(gst::State::Playing)
         .map_err(|source| EncodeError::CompressionStart { source })?;
     let result = wait_for_pass(
         &pipeline,
-        &pipeline.bus().expect("pipeline has a bus"),
+        &bus,
         pass_number(spec.output),
         &signals,
         duration_seconds,
@@ -155,8 +156,12 @@ fn wait_for_pass(
     progress: &mut dyn FnMut(u8, f32),
 ) -> Result<(), EncodeError> {
     loop {
-        if cancel.load(Ordering::Relaxed) { return Err(EncodeError::Cancelled); }
-        if let Some(error) = setup_failure(&signals.state) { return Err(error); }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(EncodeError::Cancelled);
+        }
+        if let Some(error) = setup_failure(&signals.state) {
+            return Err(error);
+        }
         if let Some(message) = bus.timed_pop_filtered(
             gst::ClockTime::from_nseconds(100_000_000),
             &[gst::MessageType::Eos, gst::MessageType::Error],
@@ -179,8 +184,12 @@ fn wait_for_pass(
             progress(pass, fraction as f32);
         }
     }
-    if cancel.load(Ordering::Relaxed) { return Err(EncodeError::Cancelled); }
-    if let Some(error) = setup_failure(&signals.state) { return Err(error); }
+    if cancel.load(Ordering::Relaxed) {
+        return Err(EncodeError::Cancelled);
+    }
+    if let Some(error) = setup_failure(&signals.state) {
+        return Err(error);
+    }
     if !signals.state.video_linked.load(Ordering::Relaxed) {
         return Err(EncodeError::NoVideoStream);
     }

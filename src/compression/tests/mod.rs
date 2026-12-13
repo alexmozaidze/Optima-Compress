@@ -35,13 +35,11 @@ fn clip(source: PathBuf, selected: bool, target_size: &str) -> ClipData {
                 name: "Audio 1".into(),
                 info: "Vorbis · Mono · 44.1 kHz".into(),
                 enabled: false,
-                stream_index: 0,
             },
             AudioTrack {
                 name: "Audio 2".into(),
                 info: "Vorbis · Stereo · 48 kHz".into(),
                 enabled: true,
-                stream_index: 1,
             },
         ])),
         options: encoding_options(target_size),
@@ -110,4 +108,3 @@ pub(crate) fn run_all() {
         cancellation::cancel_and_delete_stop_workers_and_ignore_stale_progress,
     );
 }
-
