@@ -52,12 +52,12 @@ pub(super) fn run_worker(
 fn run_supervised_job(job: StartJob, updates: &Sender<JobUpdate>, output_directory: &Path) {
     let id = job.id;
     let source = job.request.source.clone();
-    supervise(id, source, updates, || {
+    run_reporting_panics(id, source, updates, || {
         run_job(job, updates, output_directory);
     });
 }
 
-fn supervise(id: u64, source: PathBuf, updates: &Sender<JobUpdate>, run: impl FnOnce()) {
+fn run_reporting_panics(id: u64, source: PathBuf, updates: &Sender<JobUpdate>, run: impl FnOnce()) {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
     let panic_payload = match outcome {
         Ok(()) => return,
@@ -177,14 +177,14 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::mpsc;
 
-    use super::{UpdateKind, supervise};
+    use super::{UpdateKind, run_reporting_panics};
     use crate::compress::EncodeError;
 
     #[test]
     fn a_panicked_job_reports_a_named_failure() {
         let (sender, receiver) = mpsc::channel();
         let source = PathBuf::from("/videos/clip.mkv");
-        supervise(7, source.clone(), &sender, || panic!("encoder exploded"));
+        run_reporting_panics(7, source.clone(), &sender, || panic!("encoder exploded"));
 
         let update = receiver.try_recv().expect("the panic must be reported");
         assert_eq!(update.id, 7);
@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn a_job_that_returns_reports_no_extra_update() {
         let (sender, receiver) = mpsc::channel();
-        supervise(7, PathBuf::from("/videos/clip.mkv"), &sender, || {});
+        run_reporting_panics(7, PathBuf::from("/videos/clip.mkv"), &sender, || {});
 
         assert!(
             receiver.try_recv().is_err(),

@@ -23,12 +23,11 @@ export component HeaderToolbar inherits Rectangle {
 
     pure function summary() -> string {
         if root.video-count == 0 { return "No videos yet"; }
-        if root.video-count == 1 && root.selected-count == 0 { return "1 video"; }
-        if root.selected-count > 0 {
-            let noun = root.video-count == 1 ? "video" : "videos";
-            return root.selected-count + " of " + root.video-count + " " + noun + " selected";
+        if root.selected-count == 0 {
+            return root.video-count == 1 ? "1 video" : root.video-count + " videos";
         }
-        return root.video-count + " videos";
+        let noun = root.video-count == 1 ? "video" : "videos";
+        return root.selected-count + " of " + root.video-count + " " + noun + " selected";
     }
 
     toolbar-content := HorizontalLayout {

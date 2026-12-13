@@ -61,8 +61,8 @@ export component AppWindow inherits Window {
 
     out property <EncodingOptions> default-options: EncodingPresets.defaults;
 
-    // NOTE: the host supplies paths, display metadata and source-ordered audio. Selection,
-    // options and audio flags remain UI-owned.
+    // NOTE: the host supplies paths, display metadata and source-ordered audio.
+    // NOTE: selection, options and audio flags remain UI-owned.
     in-out property <[ClipData]> clips;
 
     forward-focus: window-focus;

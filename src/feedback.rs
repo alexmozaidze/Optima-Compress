@@ -26,10 +26,10 @@ fn bounded_feedback(text: String) -> String {
     if text.len() <= FEEDBACK_BYTE_CAP {
         return text;
     }
-    let window_start = text.len() - FEEDBACK_BYTE_CAP;
-    let boundary = (window_start..text.len())
-        .find(|&index| text.is_char_boundary(index))
-        .expect("a truncated string has a char boundary before its end");
+    let mut boundary = text.len() - FEEDBACK_BYTE_CAP;
+    while !text.is_char_boundary(boundary) {
+        boundary += 1;
+    }
     let retained = match text[boundary..].find('\n') {
         Some(offset) => &text[boundary + offset + 1..],
         None => &text[boundary..],
