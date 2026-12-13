@@ -67,7 +67,8 @@ UI work is not done until it has been looked at. Four levels, cheapest first:
   at a time; parallel clicks drop one.
 
   `python3 tests/ui_selection.py` runs the selection and per-video option regressions in its own
-  short-lived headless app processes. Rebuild after editing markup or the test clips. The binary
+  short-lived headless app processes; the scenarios live in the `tests/ui_*.py` modules it loads.
+  Rebuild after editing markup or the test clips. The binary
   embeds the markup from its last build, while the viewer compiles at each launch. `test-clips`
   only exists in the test binary; a plain `cargo build` selects no test data.
 
