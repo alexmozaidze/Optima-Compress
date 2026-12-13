@@ -1,41 +1,130 @@
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use gst::prelude::*;
 use gstreamer as gst;
+use slint::ComponentHandle;
+use slint::Model;
 
+use crate::{AppWindow, EncodingOptions};
+
+// NOTE: GStreamer fixtures and probes share process-global plugin state, so tests serialize on it.
 static GST_TEST_LOCK: Mutex<()> = Mutex::new(());
+// NOTE: the testing backend installs one process-wide Slint platform, so init must run once.
 static TEST_UI_INITIALIZED: std::sync::Once = std::sync::Once::new();
 
-pub fn initialize_test_ui() {
+const TEST_POLL_INTERVAL: Duration = Duration::from_millis(10);
+const TEST_EVENT_LOOP_DEADLINE: Duration = Duration::from_secs(30);
+
+pub(crate) fn initialize_test_ui() {
     TEST_UI_INITIALIZED.call_once(|| {
         i_slint_backend_testing::init_integration_test_with_system_time();
     });
 }
 
-pub fn lock_gst_tests() -> MutexGuard<'static, ()> {
+pub(crate) fn lock_gst_tests() -> MutexGuard<'static, ()> {
     GST_TEST_LOCK
         .lock()
         .unwrap_or_else(|error| error.into_inner())
 }
 
-pub struct TestDirectory(pub PathBuf);
+// NOTE: a miss panics with the description, the clip states and the feedback message.
+pub(crate) fn run_until(
+    ui: &AppWindow,
+    description: &str,
+    condition: impl FnMut(&AppWindow) -> bool + 'static,
+) {
+    let condition = Rc::new(RefCell::new(condition));
+    let timer = slint::Timer::default();
+    let handle = ui.as_weak();
+    let check = condition.clone();
+    let deadline = Instant::now() + TEST_EVENT_LOOP_DEADLINE;
+    timer.start(slint::TimerMode::Repeated, TEST_POLL_INTERVAL, move || {
+        let Some(ui) = handle.upgrade() else {
+            slint::quit_event_loop().expect("quit test event loop");
+            return;
+        };
+        if check.borrow_mut()(&ui) || Instant::now() >= deadline {
+            slint::quit_event_loop().expect("quit test event loop");
+        }
+    });
+    slint::run_event_loop().expect("run test event loop");
+    timer.stop();
+    assert!(
+        condition.borrow_mut()(ui),
+        "{description} did not finish before the deadline; clips={:?}, message={}, counts={:?}",
+        ui.get_clips()
+            .iter()
+            .map(|clip| {
+                (
+                    clip.state,
+                    clip.progress,
+                    clip.selected,
+                    clip.output_path.to_string(),
+                )
+            })
+            .collect::<Vec<_>>(),
+        ui.get_import_message(),
+        (
+            ui.get_selected_count(),
+            ui.get_selected_waiting_count(),
+            ui.get_selected_compressing_count(),
+            ui.get_selected_finished_count(),
+        ),
+    );
+}
+
+pub(crate) fn encoding_options(target_size: &str) -> EncodingOptions {
+    EncodingOptions {
+        codec: 0,
+        frame_rate: 2,
+        custom_frame_rate: "60".into(),
+        size: 3,
+        custom_size: target_size.into(),
+        resolution: 3,
+        custom_width: "16".into(),
+        custom_height: "16".into(),
+    }
+}
+
+// NOTE: one test drives a whole suite, so a failure names its scenario instead of the suite.
+pub(crate) fn run_scenario(suite: &str, name: &str, run: impl FnOnce()) {
+    let payload = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
+        Ok(()) => return,
+        Err(payload) => payload,
+    };
+    let message = if let Some(message) = payload.downcast_ref::<&str>() {
+        (*message).to_owned()
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        String::from("panic with a non-string payload")
+    };
+    panic!("{suite} scenario `{name}` failed: {message}");
+}
+
+pub(crate) struct TestDirectory {
+    pub(crate) path: PathBuf,
+}
 
 impl TestDirectory {
-    pub fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         let path = std::env::temp_dir().join(format!("optima-media-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&path).expect("create media test directory");
-        Self(path)
+        Self { path }
     }
 
-    pub fn file(&self, name: &str) -> PathBuf {
-        self.0.join(name)
+    pub(crate) fn file(&self, name: &str) -> PathBuf {
+        self.path.join(name)
     }
 }
 
 impl Drop for TestDirectory {
     fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).expect("remove media test directory");
+        let _ = std::fs::remove_dir_all(&self.path);
     }
 }
 

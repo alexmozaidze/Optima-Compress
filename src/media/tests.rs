@@ -4,6 +4,15 @@ use crate::test_support::{
     write_video_with_two_audio_tracks,
 };
 
+fn rejection<'a>(batch: &'a ImportBatch, path: &Path) -> &'a VideoError {
+    &batch
+        .rejected
+        .iter()
+        .find(|rejection| rejection.path == path)
+        .expect("file must be rejected")
+        .error
+}
+
 #[test]
 fn content_not_extension_decides_which_files_in_a_mixed_batch_are_videos() {
     let _gst = crate::test_support::lock_gst_tests();
@@ -42,7 +51,7 @@ fn content_not_extension_decides_which_files_in_a_mixed_batch_are_videos() {
         corrupt.clone(),
         unsupported.clone(),
         missing.clone(),
-        directory.0.clone(),
+        directory.path.clone(),
     ])
     .expect("inspect mixed batch");
 
@@ -53,44 +62,39 @@ fn content_not_extension_decides_which_files_in_a_mixed_batch_are_videos() {
         std::fs::metadata(&video).unwrap().len()
     );
     assert_eq!(batch.rejected.len(), 8, "{batch:?}");
-    for (path, expected) in [
-        (audio, VideoError::NotVideo),
-        (image, VideoError::StillImage),
-        (unsupported, VideoError::MissingPlugins),
-    ] {
-        let rejection = batch
-            .rejected
-            .iter()
-            .find(|rejection| rejection.path == path)
-            .expect("file must be rejected");
-        assert_eq!(rejection.error, expected, "{rejection:?}");
-    }
+    assert!(
+        matches!(rejection(&batch, &audio), VideoError::NotVideo),
+        "{:?}",
+        rejection(&batch, &audio)
+    );
+    assert!(
+        matches!(rejection(&batch, &image), VideoError::StillImage),
+        "{:?}",
+        rejection(&batch, &image)
+    );
+    assert!(
+        matches!(rejection(&batch, &unsupported), VideoError::MissingPlugins),
+        "{:?}",
+        rejection(&batch, &unsupported)
+    );
     // NOTE: typefind classification varies by plugin set, so accept either rejection category.
     for path in [text, empty, corrupt] {
-        let rejection = batch
-            .rejected
-            .iter()
-            .find(|rejection| rejection.path == path)
-            .expect("file must be rejected");
+        let error = rejection(&batch, &path);
         assert!(
             matches!(
-                rejection.error,
-                VideoError::NotVideo | VideoError::Discovery(_)
+                error,
+                VideoError::NotVideo | VideoError::Discovery(_) | VideoError::DiscoveryError(_)
             ),
-            "{rejection:?}"
+            "{error:?}"
         );
     }
-    for path in [missing, directory.0.clone()] {
-        let rejection = batch
-            .rejected
-            .iter()
-            .find(|rejection| rejection.path == path)
-            .unwrap();
-        assert!(
-            matches!(rejection.error, VideoError::Unreadable(_)),
-            "{rejection:?}"
-        );
-    }
+    let missing_error = rejection(&batch, &missing);
+    assert!(matches!(missing_error, VideoError::Unreadable(_)), "{missing_error:?}");
+    let directory_error = rejection(&batch, &directory.path);
+    assert!(
+        matches!(directory_error, VideoError::NotARegularFile),
+        "{directory_error:?}"
+    );
 }
 
 #[test]
@@ -105,82 +109,57 @@ fn video_imports_expose_audio_track_metadata() {
     let tracks = batch.videos[0].audio_tracks();
     assert_eq!(tracks.len(), 1, "{tracks:?}");
     assert_eq!(tracks[0].name, "Audio 1");
-    assert!(tracks[0].info.contains("Vorbis"), "{tracks:?}");
-    assert!(tracks[0].info.contains("Mono"), "{tracks:?}");
-    assert!(tracks[0].info.contains("44.1 kHz"), "{tracks:?}");
+    assert_eq!(tracks[0].codec, "Vorbis");
+    assert_eq!(tracks[0].channels, 1);
+    assert_eq!(tracks[0].sample_rate_hz, Some(44_100));
 }
 
 #[test]
-fn audio_metadata_formatters_preserve_codec_layout_and_rate() {
-    use gstreamer_audio::AudioChannelPosition as Position;
-
+fn caps_names_map_to_the_audio_codec_labels() {
     let _gst = crate::test_support::lock_gst_tests();
-    gst::init().expect("initialize GStreamer for metadata formatting");
+    gst::init().expect("initialize GStreamer for codec labels");
     let mp3 = gst::Structure::builder("audio/mpeg")
         .field("mpegversion", 1i32)
         .build();
     let aac = gst::Structure::builder("audio/mpeg")
         .field("mpegversion", 4i32)
         .build();
+    let opus = gst::Structure::builder("audio/x-opus").build();
+    let unknown = gst::Structure::builder("audio/x-wma").build();
+
     assert_eq!(codec_name(&mp3), "MP3");
     assert_eq!(codec_name(&aac), "AAC");
-
-    let bit = |position: Position| 1u64 << position as u32;
-    let surround = bit(Position::FrontLeft)
-        | bit(Position::FrontRight)
-        | bit(Position::FrontCenter)
-        | bit(Position::Lfe1)
-        | bit(Position::RearLeft)
-        | bit(Position::RearRight);
-    assert_eq!(channel_layout(surround, 6).as_deref(), Some("5.1"));
-    assert_eq!(
-        channel_layout(
-            surround | bit(Position::SideLeft) | bit(Position::SideRight),
-            8
-        )
-        .as_deref(),
-        Some("7.1")
-    );
-    assert_eq!(channel_layout(0, 6).as_deref(), Some("6 channels"));
-    assert_eq!(sample_rate_label(22_050), "22.05 kHz");
-    assert_eq!(sample_rate_label(44_100), "44.1 kHz");
-    assert_eq!(sample_rate_label(48_000), "48 kHz");
-    assert_eq!(sample_rate_label(96_000), "96 kHz");
+    assert_eq!(codec_name(&opus), "Opus");
+    assert_eq!(codec_name(&unknown), "x-wma");
 }
 
 #[test]
 fn discovery_errors_map_to_user_facing_categories() {
-    assert_eq!(
-        discovery_error(gst::glib::Error::new(
-            gst::CoreError::MissingPlugin,
-            "Missing decoder"
-        )),
-        VideoError::MissingPlugins
-    );
-    assert_eq!(
-        discovery_error(gst::glib::Error::new(
-            gst::StreamError::CodecNotFound,
-            "Unknown codec"
-        )),
-        VideoError::MissingPlugins
-    );
-    assert_eq!(
-        discovery_error(gst::glib::Error::new(
-            gst::StreamError::TypeNotFound,
-            "No type"
-        )),
-        VideoError::NotVideo
-    );
+    let missing_plugin = gst::glib::Error::new(gst::CoreError::MissingPlugin, "Missing decoder");
     assert!(matches!(
-        discovery_error(gst::glib::Error::new(
-            gst::ResourceError::OpenRead,
-            "Denied"
-        )),
-        VideoError::Unreadable(_)
+        discovery_error(missing_plugin),
+        VideoError::MissingPlugins
     ));
+    let codec_not_found =
+        gst::glib::Error::new(gst::StreamError::CodecNotFound, "Unknown codec");
     assert!(matches!(
-        discovery_error(gst::glib::Error::new(gst::StreamError::Decode, "Bad data")),
-        VideoError::Discovery(_)
+        discovery_error(codec_not_found),
+        VideoError::MissingPlugins
+    ));
+    let type_not_found = gst::glib::Error::new(gst::StreamError::TypeNotFound, "No type");
+    assert!(matches!(
+        discovery_error(type_not_found),
+        VideoError::NotVideo
+    ));
+    let resource = gst::glib::Error::new(gst::ResourceError::OpenRead, "Denied");
+    assert!(matches!(
+        discovery_error(resource),
+        VideoError::Resource(_)
+    ));
+    let decode = gst::glib::Error::new(gst::StreamError::Decode, "Bad data");
+    assert!(matches!(
+        discovery_error(decode),
+        VideoError::DiscoveryError(_)
     ));
 }
 
@@ -201,7 +180,7 @@ fn paths_that_cannot_round_trip_through_the_ui_are_rejected() {
     let directory = TestDirectory::new("non-utf8");
     let original = directory.file("video.mkv");
     let path = directory
-        .0
+        .path
         .join(OsString::from_vec(b"video-\xff.mkv".to_vec()));
     write_video(&original);
     std::fs::rename(original, &path).expect("rename video fixture");
@@ -210,9 +189,10 @@ fn paths_that_cannot_round_trip_through_the_ui_are_rejected() {
     assert!(batch.videos.is_empty(), "{batch:?}");
     assert_eq!(batch.rejected.len(), 1);
     assert_eq!(batch.rejected[0].path, path);
-    assert_eq!(
-        batch.rejected[0].error,
-        VideoError::Unreadable("File path is not valid UTF-8.".into())
+    assert!(
+        matches!(batch.rejected[0].error, VideoError::NonUtf8Path),
+        "{:?}",
+        batch.rejected[0].error
     );
 }
 
