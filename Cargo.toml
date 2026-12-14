@@ -66,7 +66,7 @@ path = "src/bin/ui-test-app.rs"
 required-features = ["test-clips"]
 
 [features]
-# Test-only: seeds clips for the UI test binary. The product binary never enables it.
+# Test-only gate for the `ui-test-app` binary. The product binary never enables it.
 test-clips = []
 
 [profile.dev]

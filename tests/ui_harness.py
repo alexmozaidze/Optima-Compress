@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # NOTE: 3.15rem at the 14px base font size.
 AUDIO_ROW_HEIGHT = 44.1
+# The app window's preferred size, used where a fixture loads no viewport.
+DEFAULT_WINDOW_SIZE = {"width": 1141, "height": 762}
 
 
 def decode_tool_result(body):
@@ -69,6 +71,11 @@ def stop_virtual_display(process):
 class AppWindowTests(unittest.TestCase):
     startup_timeout = 10
     expected_row_count = 3
+    # NOTE: these scenarios assert a mid-animation frame, so the loop must not skip past it.
+    slow_animation_tests: ClassVar[set[str]] = {
+        "test_row_selection_highlight_fades_in_and_out",
+        "test_highlight_still_slides_between_selected_options",
+    }
     selection_action_names: ClassVar[list[str]] = [
         "Compress selected videos",
         "Cancel selected videos",
@@ -86,6 +93,9 @@ class AppWindowTests(unittest.TestCase):
             if key not in {"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"}
         }
         environment.update(SLINT_BACKEND="headless", SLINT_MCP_PORT=str(port))
+        if self._testMethodName in self.slow_animation_tests:
+            environment["SLINT_SLOW_ANIMATIONS"] = "4"
+
         return environment
 
     def setUp(self):

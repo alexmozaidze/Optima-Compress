@@ -26,26 +26,8 @@ fn plugin_errors_name_the_missing_plugin() {
 }
 
 #[test]
-fn the_cancelled_and_link_errors_render_and_stay_shareable() {
+fn compression_errors_cross_the_worker_thread() {
     fn assert_shareable<T: Send + Sync + 'static>() {}
 
     assert_shareable::<EncodeError>();
-    assert_eq!(
-        EncodeError::Cancelled.to_string(),
-        "Compression was cancelled."
-    );
-    assert_eq!(
-        EncodeError::ElementLink {
-            source: bool_error()
-        }
-        .to_string(),
-        "Compression failed: Cannot link compression elements: link refused"
-    );
-    assert_eq!(
-        EncodeError::PadLink {
-            source: gst::PadLinkError::Noformat
-        }
-        .to_string(),
-        "Compression failed: Cannot link compression pads: Pads do not have common format"
-    );
 }

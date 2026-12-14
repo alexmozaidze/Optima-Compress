@@ -25,10 +25,15 @@ pub(crate) fn initialize_test_ui() {
     });
 }
 
+// NOTE: fixtures and probes share process-global plugin state, so tests serialize on it and
+// initialise GStreamer while they hold the lock.
 pub(crate) fn lock_gst_tests() -> MutexGuard<'static, ()> {
-    GST_TEST_LOCK
+    let guard = GST_TEST_LOCK
         .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .unwrap_or_else(|error| error.into_inner());
+    gst::init().expect("initialize GStreamer for tests");
+
+    guard
 }
 
 // NOTE: a miss panics with the description, the clip states and the feedback message.

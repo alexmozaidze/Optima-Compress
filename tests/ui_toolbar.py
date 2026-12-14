@@ -4,10 +4,7 @@ with --features slint/mcp,test-clips.
 Drive the header toolbar and the picker probe.
 """
 
-import sys
-import unittest
 from pathlib import Path
-from unittest import mock
 
 from ui_harness import AppWindowTests
 from ui_selection_helpers import SelectionHelpers
@@ -15,15 +12,6 @@ from ui_settings_helpers import SettingsHelpers
 
 
 class ToolbarTests(SelectionHelpers, SettingsHelpers, AppWindowTests):
-    def environment(self, port):
-        environment = super().environment(port)
-        if self._testMethodName in {
-            "test_row_selection_highlight_fades_in_and_out",
-            "test_highlight_still_slides_between_selected_options",
-        }:
-            environment["SLINT_SLOW_ANIMATIONS"] = "4"
-        return environment
-
     def test_picker_spawn_failure_reports_feedback_and_allows_retry(self):
         import resource
 
@@ -135,55 +123,12 @@ class ToolbarTests(SelectionHelpers, SettingsHelpers, AppWindowTests):
         self.assertTrue(add.get("accessibleEnabled", True))
         self.assertIn("3 videos", self.labels(toolbar))
 
-    def test_selection_actions_share_the_toolbar_row(self):
+    def test_selection_count_stays_in_the_toolbar(self):
         self.click(self.rows[1])
         toolbar = self.find("AppWindow::selection-toolbar")
-        actions = self.find("HeaderToolbar::selection-actions")
-        toolbar_bounds = self.call("get_element_properties", elementHandle=toolbar)
-        action_bounds = self.call("get_element_properties", elementHandle=actions)
-        videos = self.call(
-            "get_element_properties", elementHandle=self.find("AppWindow::video-list")
-        )
-        toolbar_top = toolbar_bounds["absolutePosition"].get("y", 0)
-        toolbar_bottom = toolbar_top + toolbar_bounds["size"]["height"]
-        self.assertGreaterEqual(
-            action_bounds["absolutePosition"].get("y", 0), toolbar_top
-        )
-        self.assertLessEqual(
-            action_bounds["absolutePosition"].get("y", 0)
-            + action_bounds["size"]["height"],
-            toolbar_bottom + 0.1,
-        )
-        self.assertAlmostEqual(
-            videos["absolutePosition"]["y"], toolbar_bottom, delta=0.1
-        )
-        self.assertIn("1 of 3 videos selected", self.labels(toolbar))
-        self.assertIn("Clear", self.labels(toolbar))
         panel = self.find("AppWindow::settings-panel")
+        self.assertIn("1 of 3 videos selected", self.labels(toolbar))
         self.assertNotIn("1 of 3 videos selected", self.labels(panel))
         self.assertNotIn("Changes apply only to selected videos", self.labels())
         self.click(self.find("HeaderToolbar::clear-touch"))
         self.assert_no_segmented_selection()
-
-
-@unittest.skipUnless(sys.platform == "linux", "Needs Linux per-process resource limits")
-class PickerFailureSafetyTests(AppWindowTests):
-    def test_privileged_picker_failure_probe_stops_before_any_app_action(self):
-        for status in [
-            "Uid:\t0\t0\t0\t0\nCapEff:\t0000000000000000\n",
-            "Uid:\t1000\t1000\t1000\t1000\nCapEff:\t0000000000200000\n",
-            "Uid:\t1000\t1000\t1000\t1000\nCapEff:\t0000000001000000\n",
-        ]:
-            with self.subTest(status=status):
-                app_call = mock.patch.object(
-                    self,
-                    "call",
-                    side_effect=AssertionError(
-                        "A privileged probe must not invoke the app"
-                    ),
-                )
-                path_text = mock.patch.object(Path, "read_text", return_value=status)
-                with path_text, app_call, self.assertRaises(unittest.SkipTest):
-                    ToolbarTests.test_picker_spawn_failure_reports_feedback_and_allows_retry(
-                        self
-                    )

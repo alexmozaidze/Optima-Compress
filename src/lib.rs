@@ -16,9 +16,6 @@ mod picker;
 #[cfg(test)]
 mod test_support;
 
-#[cfg(feature = "test-clips")]
-pub mod test_clips;
-
 type CompressorSetup = fn(&AppWindow) -> color_eyre::Result<Option<Compressor>>;
 
 pub fn run_product() -> color_eyre::Result<()> {

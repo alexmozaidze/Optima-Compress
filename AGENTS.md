@@ -37,7 +37,7 @@ presentation and dismissal must still work in the viewer.
 
 `cargo test` exercises media validation, host imports and two-pass compression with real media
 generated through GStreamer and a display-free Slint testing backend. The UI test binary is
-separate from the product: `test-clips` seeds its sample rows.
+separate from the product and seeds its own sample rows in `src/bin/ui-test-app.rs`.
 
 Only one test in the crate may drive the Slint event loop. The testing backend installs one
 process-wide platform, so a second `#[test]` that creates a window on another test thread fails
@@ -77,8 +77,7 @@ UI work is not done until it has been looked at. Four levels, cheapest first:
 - `ui/` — the interface: theme tokens, components, layout, interaction state, bundled fonts.
 - `src/lib.rs` — generated UI and host entry points (`run_product`, `run_ui`).
 - `src/main.rs` — product binary, wiring only.
-- `src/bin/ui-test-app.rs` — test-only binary behind `test-clips`.
-- `src/test_clips.rs` — sample rows, compiled only for the test binary.
+- `src/bin/ui-test-app.rs` — test-only binary behind `test-clips`; holds the sample rows.
 - `src/drag_drop/`, `src/picker/`, `src/clipboard.rs` — native I/O boundaries.
   `drag_drop/wayland.rs` speaks wl_data_device on Linux, `drag_drop/native.rs` relies on winit's own
   drop events, `picker/portal.rs` is the Linux XDG portal, and `picker/native.rs` the Windows/macOS

@@ -4,8 +4,10 @@ with --features slint/mcp,test-clips.
 Load fixture data into the standalone viewer on a virtual display.
 """
 
+import json
 import os
 import shutil
+from pathlib import Path
 
 from ui_harness import AppWindowTests, start_virtual_display, stop_virtual_display
 from ui_selection_helpers import SelectionHelpers
@@ -15,6 +17,14 @@ from ui_settings_helpers import SettingsHelpers
 class ViewerTests(SelectionHelpers, SettingsHelpers, AppWindowTests):
     fixture = None
     startup_timeout = 20
+
+    def expected_window_size(self):
+        data = json.loads(Path(self.fixture).read_text())
+
+        return {
+            "width": data["viewport-width"],
+            "height": data["viewport-height"],
+        }
 
     def command(self):
         return [

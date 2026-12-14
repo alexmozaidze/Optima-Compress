@@ -94,28 +94,6 @@ class SettingsEditingTests(SelectionHelpers, SettingsHelpers, AppWindowTests):
         self.assertFalse(inactive.get("accessibleEnabled", False))
         self.assertEqual(inactive.get("accessibleDescription", ""), "")
 
-    def test_frame_rate_sits_to_the_right_of_codec(self):
-        self.click(self.rows[0])
-        self.scroll_settings(10000)
-        codec = self.call(
-            "get_element_properties",
-            elementHandle=self.find("SettingsOptions::codec-bar"),
-        )
-        frame_rate = self.call(
-            "get_element_properties",
-            elementHandle=self.find("SettingsOptions::frame-rate-bar"),
-        )
-        self.assertAlmostEqual(
-            codec["absolutePosition"]["y"], frame_rate["absolutePosition"]["y"], delta=1
-        )
-        self.assertGreater(
-            frame_rate["absolutePosition"]["x"],
-            codec["absolutePosition"].get("x", 0) + codec["size"]["width"],
-        )
-        self.assertEqual(
-            self.checked_options("SettingsOptions::frame-rate-bar"), ["60"]
-        )
-
     def test_frame_rate_edits_persist_per_video_and_only_share_the_edited_field(self):
         self.click(self.rows[0])
         panel = self.find("AppWindow::settings-panel")

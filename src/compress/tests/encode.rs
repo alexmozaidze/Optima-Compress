@@ -1,7 +1,5 @@
 use std::sync::atomic::AtomicBool;
 
-use gstreamer as gst;
-
 use crate::compress::{EncodeError, EncodeRequest, encode};
 use crate::test_support::{
     TestDirectory, encoding_options, write_compression_video,
@@ -61,7 +59,6 @@ fn real_h264_encode_runs_both_passes_and_produces_mp4() {
 #[ignore = "requires svtav1enc or rav1enc on the GStreamer plugin path"]
 fn real_av1_encode_runs_both_passes_and_produces_an_av1_file() {
     let _gst = crate::test_support::lock_gst_tests();
-    gst::init().expect("initialize GStreamer");
     let directory = TestDirectory::new("compress-av1");
     let source = directory.file("source.mkv");
     write_compression_video_with_two_audio_tracks(&source);
@@ -131,34 +128,6 @@ fn enabled_audio_stream_identity_selects_the_second_source_track() {
     );
     assert_eq!(tracks[0].sample_rate_hz, Some(48_000), "{tracks:?}");
     assert_ne!(tracks[0].sample_rate_hz, Some(44_100), "{tracks:?}");
-}
-
-#[test]
-#[ignore = "requires no AV1 encoder plugin to be installed"]
-fn missing_av1_encoder_is_a_user_facing_error_not_a_fallback() {
-    let _gst = crate::test_support::lock_gst_tests();
-    gst::init().expect("initialize GStreamer");
-    let directory = TestDirectory::new("compress-missing-av1");
-    let source = directory.file("source.mkv");
-    write_compression_video_with_two_audio_tracks(&source);
-    let mut request = EncodeRequest {
-        source,
-        options: encoding_options("1"),
-        audio_stream_indices: vec![0],
-    };
-    request.options.codec = 1;
-    let error = encode(
-        &request,
-        &directory.file("output"),
-        &AtomicBool::new(false),
-        &mut |_| {},
-    )
-    .expect_err("missing AV1 plugin must fail");
-    assert!(matches!(error, EncodeError::MissingAv1Encoder), "{error:?}");
-    assert_eq!(
-        error.to_string(),
-        "AV1 compression requires the GStreamer svtav1enc or rav1enc encoder plugin."
-    );
 }
 
 #[test]

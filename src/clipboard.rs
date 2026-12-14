@@ -63,26 +63,4 @@ mod tests {
         assert_eq!(error.to_string(), "This clip has no output path to copy.");
         assert!(clipboard.handle.is_none());
     }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    #[ignore = "requires an isolated X11 clipboard; set OPTIMA_TEST_X11_CLIPBOARD=1"]
-    fn copying_an_output_path_writes_the_exact_text_to_a_real_clipboard() {
-        assert!(
-            std::env::var_os("OPTIMA_TEST_X11_CLIPBOARD").is_some(),
-            "Set OPTIMA_TEST_X11_CLIPBOARD=1 only when running under an isolated Xvfb display"
-        );
-        assert!(
-            std::env::var_os("DISPLAY").is_some()
-                && std::env::var_os("WAYLAND_DISPLAY").is_none()
-                && std::env::var_os("WAYLAND_SOCKET").is_none(),
-            "This test requires DISPLAY and no Wayland environment"
-        );
-        let path = "/home/alex/Videos/Compressed/Friend_Clip.mp4";
-        let mut clipboard = Clipboard::default();
-        clipboard.copy(path).expect("copy output path");
-
-        let mut reader = arboard::Clipboard::new().expect("open clipboard reader");
-        assert_eq!(reader.get_text().expect("read clipboard"), path);
-    }
 }

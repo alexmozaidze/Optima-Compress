@@ -101,7 +101,7 @@ class FooterTests(ViewerTests):
             self.assert_encoding(row, "H.264", "720p", "20 MB", "30 FPS")
         self.assert_encoding(self.rows[2], "H.264", "720p", "20 MB", "60 FPS")
 
-    def assert_last_audio_track_keeps_row_height(self):
+    def test_last_audio_track_toggle_does_not_resize_the_video_row(self):
         self.click(self.rows[2])
         tracks = self.audio_tracks()
         self.assertTrue(tracks)
@@ -123,7 +123,3 @@ class FooterTests(ViewerTests):
         ]
         self.assertEqual(len(self.badges(self.rows[2])), 1)
         self.assertEqual(on_size, before)
-
-    test_last_audio_track_toggle_does_not_resize_the_video_row = (
-        assert_last_audio_track_keeps_row_height
-    )

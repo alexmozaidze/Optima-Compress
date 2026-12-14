@@ -120,7 +120,6 @@ fn video_imports_expose_audio_track_metadata() {
 #[test]
 fn caps_names_map_to_the_audio_codec_labels() {
     let _gst = crate::test_support::lock_gst_tests();
-    gst::init().expect("initialize GStreamer for codec labels");
     let mp3 = gst::Structure::builder("audio/mpeg")
         .field("mpegversion", 1i32)
         .build();

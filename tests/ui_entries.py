@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from ui_harness import ROOT
+from ui_harness import DEFAULT_WINDOW_SIZE, ROOT
 from ui_viewer import ViewerTests
 
 
@@ -20,14 +20,13 @@ class EmptyVideoListTests(ViewerTests):
     def setUp(self):
         super().setUp()
         deadline = time.monotonic() + self.startup_timeout
-        while self.call("get_element_properties", elementHandle=self.root)["size"] != {
-            "width": 1141,
-            "height": 762,
-        }:
+        while self.call("get_element_properties", elementHandle=self.root)["size"] != (
+            DEFAULT_WINDOW_SIZE
+        ):
             self.assertLess(
                 time.monotonic(),
                 deadline,
-                "Viewer did not reach the fixture window size",
+                "Viewer did not reach the default window size",
             )
             time.sleep(0.02)
 
@@ -63,9 +62,7 @@ class AddVideoEntryWindow(ViewerTests):
     fixture = ROOT / "tests/fixtures/audio-overflow.json"
 
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(
-            prefix="add-video-entry-", dir=Path.home() / "tmp/agents"
-        )
+        directory = tempfile.TemporaryDirectory(prefix="add-video-entry-")
         self.addCleanup(directory.cleanup)
         self.requests = Path(directory.name) / "chooser-requests"
         super().setUp()

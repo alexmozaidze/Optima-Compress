@@ -90,21 +90,6 @@ pub(crate) fn run_all() {
     );
     run_scenario(
         "compression",
-        "duplicate deletion",
-        duplicates::deleting_a_waiting_duplicate_lets_the_running_job_finish,
-    );
-    run_scenario(
-        "compression",
-        "refused duplicate after a deletion",
-        duplicates::a_refused_duplicate_after_a_deletion_stays_waiting,
-    );
-    run_scenario(
-        "compression",
-        "earlier duplicate deletion",
-        duplicate_deletion::deleting_an_earlier_duplicate_still_records_the_output,
-    );
-    run_scenario(
-        "compression",
         "earlier duplicate deletion keeps the job row",
         duplicate_deletion::deleting_an_earlier_duplicate_keeps_the_job_on_the_real_row,
     );

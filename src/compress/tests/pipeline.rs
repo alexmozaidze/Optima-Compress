@@ -33,7 +33,6 @@ fn resolved(encoder: VideoEncoder) -> ResolvedOptions {
 #[test]
 fn a_built_pipeline_does_not_keep_itself_alive() {
     let _gst = crate::test_support::lock_gst_tests();
-    gst::init().expect("initialize GStreamer");
     let directory = TestDirectory::new("pipeline-cycle");
     let files = JobFiles::new(&directory.file("output"), Path::new("/videos/clip.mkv"))
         .expect("create job files");
@@ -136,7 +135,6 @@ fn av1_encoder_factories_are_the_element_names() {
 #[test]
 fn rav1e_selection_builds_the_rav1enc_factory() {
     let _gst = crate::test_support::lock_gst_tests();
-    gst::init().expect("initialize GStreamer");
     if gst::ElementFactory::find("rav1enc").is_none() {
         eprintln!("skipping rav1enc property check: the plugin is not installed");
         return;
@@ -165,7 +163,6 @@ fn rav1e_selection_builds_the_rav1enc_factory() {
 #[test]
 fn an_unmatched_video_id_fails_the_pass_without_hanging() {
     let _gst = crate::test_support::lock_gst_tests();
-    gst::init().expect("initialize GStreamer");
     let directory = TestDirectory::new("pipeline-stale-video");
     let source = directory.file("clip.mkv");
     crate::test_support::write_compression_video(&source);

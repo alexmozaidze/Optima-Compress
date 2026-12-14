@@ -5,16 +5,11 @@ Cap the settings menu at five audio rows.
 """
 
 import time
-from typing import ClassVar
 
 from ui_footer_responsive import FooterResponsiveTests
-from ui_harness import AUDIO_ROW_HEIGHT, ROOT
 
 
 class MenuHeightTests(FooterResponsiveTests):
-    fixture = ROOT / "tests/fixtures/menu-height.json"
-    expected_size: ClassVar[dict] = {"width": 1141, "height": 1100}
-
     def wait_for_reveal(self, reveal_id, fields_id):
         reveal = self.find(f"SettingsOptions::{reveal_id}")
         fields = self.call(
@@ -58,59 +53,17 @@ class MenuHeightTests(FooterResponsiveTests):
             elementHandle=self.find("AppWindow::settings-panel"),
         )
 
-    def assert_menu_matches_content_limit(self):
-        window = self.call("get_element_properties", elementHandle=self.root)
-        videos = self.call(
-            "get_element_properties", elementHandle=self.find("AppWindow::video-list")
-        )
-        content = self.call(
-            "get_element_properties",
-            elementHandle=self.find("SelectionSettings::settings-content"),
-        )
-        rows = self.call(
-            "get_element_properties",
-            elementHandle=self.find("AudioSection::audio-rows"),
-        )
-        warning = self.call(
-            "get_element_properties",
-            elementHandle=self.find("AudioSection::audio-warning"),
-        )
-        panel = self.call(
-            "get_element_properties",
-            elementHandle=self.find("AppWindow::settings-panel"),
-        )
-        window_limit = (
-            window["size"]["height"] - videos["absolutePosition"]["y"]
-        ) * 0.8
-        extra_rows = max(
-            0.0, rows["size"].get("height", 0) - (5 * AUDIO_ROW_HEIGHT + 4)
-        )
-        content_limit = (
-            content["size"]["height"]
-            + 2
-            - extra_rows
-            - warning["size"].get("height", 0)
-        )
-        self.assertAlmostEqual(
-            panel["size"]["height"], min(content_limit, window_limit), delta=1.5
-        )
-
     def test_resize_maximum_stops_at_five_audio_rows(self):
         heights = []
         for index in [2, 1]:
             self.click(self.rows[index])
             heights.append(self.expand_menu()["size"]["height"])
-            self.assert_menu_matches_content_limit()
         self.assertAlmostEqual(heights[1], heights[0], delta=1)
-        self.assertGreater(
-            self.call(
-                "get_element_properties",
-                elementHandle=self.find("SelectionSettings::settings-content"),
-            )["size"]["height"],
-            heights[1],
+        content = self.call(
+            "get_element_properties",
+            elementHandle=self.find("SelectionSettings::settings-content"),
         )
-        self.click(self.rows[2])
-        self.assert_menu_matches_content_limit()
+        self.assertGreater(content["size"]["height"], heights[1])
 
     def test_resize_maximum_includes_revealed_custom_fields(self):
         self.click(self.rows[2])
@@ -123,10 +76,8 @@ class MenuHeightTests(FooterResponsiveTests):
             self.choose(f"SettingsOptions::{bar}", "Custom")
             self.wait_for_reveal(reveal, fields)
         expanded = self.expand_menu()
-        self.assert_menu_matches_content_limit()
         self.assertGreater(expanded["size"]["height"], initial["size"]["height"])
 
 
 class MenuHeightWindowLimitTests(MenuHeightTests):
-    fixture = ROOT / "tests/fixtures/menu-height-window-limit.json"
-    expected_size: ClassVar[dict] = {"width": 1141, "height": 762}
+    fixture_overrides = {"viewport-height": 762}

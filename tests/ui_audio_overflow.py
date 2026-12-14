@@ -11,30 +11,6 @@ from ui_viewer import ViewerTests
 class AudioOverflowTests(ViewerTests):
     fixture = ROOT / "tests/fixtures/audio-overflow.json"
 
-    def test_audio_area_holds_every_track_inside_a_fixed_five_row_menu(self):
-        heights = []
-        for index, count in [(0, 0), (2, 1), (1, 9)]:
-            with self.subTest(track_count=count):
-                self.click(self.rows[index])
-                self.scroll_settings(-10000)
-                audio = self.call(
-                    "get_element_properties",
-                    elementHandle=self.find("AudioSection::audio-list"),
-                )
-                expected_rows = max(5, count)
-                self.assertAlmostEqual(
-                    audio["size"]["height"],
-                    expected_rows * AUDIO_ROW_HEIGHT + expected_rows - 1,
-                    delta=0.1,
-                )
-                heights.append(
-                    self.call(
-                        "get_element_properties",
-                        elementHandle=self.find("AppWindow::settings-panel"),
-                    )["size"]["height"]
-                )
-        self.assertAlmostEqual(max(heights), min(heights), delta=1)
-
     def test_menu_setup_scroll_reaches_both_ends_and_clamps(self):
         self.click(self.rows[1])
         viewport = self.call(

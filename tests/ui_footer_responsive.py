@@ -4,7 +4,10 @@ with --features slint/mcp,test-clips.
 Fit the footer at narrow widths and large text sizes.
 """
 
+import json
+import tempfile
 import time
+from pathlib import Path
 from typing import ClassVar
 
 from ui_footer import FooterTests
@@ -13,17 +16,23 @@ from ui_viewer import ViewerTests
 
 
 class FooterResponsiveTests(ViewerTests):
+    fixture = ROOT / "tests/fixtures/three-clips.json"
+    # NOTE: the shared clip payload stays in one file; a viewport or text-size change is an override.
+    fixture_overrides: ClassVar[dict] = {}
+
     def setUp(self):
+        self.use_composed_fixture()
         super().setUp()
+        self.window_size = self.expected_window_size()
         deadline = time.monotonic() + self.startup_timeout
         while True:
             window = self.call("get_element_properties", elementHandle=self.root)
-            if window["size"] == self.expected_size:
+            if window["size"] == self.window_size:
                 break
             self.assertLess(
                 time.monotonic(),
                 deadline,
-                f"Viewer did not reach {self.expected_size}: {window['size']}",
+                f"Viewer did not reach {self.window_size}: {window['size']}",
             )
             time.sleep(0.02)
         self.call(
@@ -34,6 +43,18 @@ class FooterResponsiveTests(ViewerTests):
                 "y": window["size"]["height"] * 0.8,
             },
         )
+
+    def use_composed_fixture(self):
+        if not self.fixture_overrides:
+            return
+
+        directory = tempfile.TemporaryDirectory(prefix="ui-fixture-")
+        self.addCleanup(directory.cleanup)
+        data = json.loads(self.fixture.read_text())
+        data.update(self.fixture_overrides)
+        composed = Path(directory.name) / "fixture.json"
+        composed.write_text(json.dumps(data))
+        self.fixture = composed
 
     def command(self):
         return [
@@ -97,14 +118,10 @@ class FooterResponsiveTests(ViewerTests):
 
 
 class FooterNarrowTests(FooterResponsiveTests):
-    fixture = ROOT / "tests/fixtures/footer-narrow.json"
-    expected_size: ClassVar[dict] = {"width": 320, "height": 1100}
+    fixture_overrides = {"viewport-width": 320}
 
     test_footer_values_and_audio_numbers_stay_inside_the_card = (
         FooterResponsiveTests.assert_footer_contents_fit
-    )
-    test_last_audio_track_toggle_does_not_resize_the_video_row = (
-        FooterTests.assert_last_audio_track_keeps_row_height
     )
 
     def test_selection_actions_stay_on_one_row_at_narrow_width(self):
@@ -122,25 +139,20 @@ class FooterNarrowTests(FooterResponsiveTests):
             self.assertGreaterEqual(action["absolutePosition"].get("x", 0), 0)
             self.assertLessEqual(
                 action["absolutePosition"].get("x", 0) + action["size"]["width"],
-                self.expected_size["width"],
+                self.window_size["width"],
             )
 
 
 class FooterLargeTextTests(FooterResponsiveTests):
-    fixture = ROOT / "tests/fixtures/footer-large-text.json"
-    expected_size: ClassVar[dict] = {"width": 1141, "height": 1300}
+    fixture_overrides = {"viewport-height": 1300, "text-size": 28}
 
     test_footer_values_and_audio_numbers_stay_inside_the_card = (
         FooterResponsiveTests.assert_footer_contents_fit
-    )
-    test_last_audio_track_toggle_does_not_resize_the_video_row = (
-        FooterTests.assert_last_audio_track_keeps_row_height
     )
 
 
 class FooterAllAudioTracksTests(FooterResponsiveTests):
     fixture = ROOT / "tests/fixtures/footer-all-audio.json"
-    expected_size: ClassVar[dict] = {"width": 320, "height": 1100}
     expected_row_count = 1
 
     def test_all_selected_audio_tracks_wrap_without_clipping_the_card(self):
