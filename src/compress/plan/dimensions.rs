@@ -4,6 +4,12 @@ use super::options::ResolutionRequest;
 const MIN_OUTPUT_DIMENSION: u32 = 16;
 
 #[derive(Debug, Clone, Copy)]
+pub(in crate::compress) struct SourceSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
 struct PresetScale {
     source_width: u32,
     source_height: u32,
@@ -11,17 +17,17 @@ struct PresetScale {
 }
 
 pub(in crate::compress) fn output_dimensions(
-    source_width: u32,
-    source_height: u32,
+    source: SourceSize,
     request: ResolutionRequest,
 ) -> Result<(u32, u32), EncodeError> {
-    if source_width == 0 || source_height == 0 {
+    if source.width == 0 || source.height == 0 {
         return Err(EncodeError::ResolutionMissing);
     }
+
     let (width, height) = match request {
         ResolutionRequest::PresetHeight(preset_height) => scaled_preset_dimensions(PresetScale {
-            source_width,
-            source_height,
+            source_width: source.width,
+            source_height: source.height,
             preset_height,
         }),
         ResolutionRequest::Bounded {
@@ -29,10 +35,10 @@ pub(in crate::compress) fn output_dimensions(
             maximum_height,
         } => {
             let scale =
-                (maximum_width / source_width as f64).min(maximum_height / source_height as f64);
+                (maximum_width / source.width as f64).min(maximum_height / source.height as f64);
             (
-                (source_width as f64 * scale).round() as u32,
-                (source_height as f64 * scale).round() as u32,
+                (source.width as f64 * scale).round() as u32,
+                (source.height as f64 * scale).round() as u32,
             )
         }
     };

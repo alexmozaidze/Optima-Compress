@@ -154,10 +154,10 @@ class AudioNameOverflowTests(ViewerTests):
         content = self.find("SelectionSettings::settings-content")
         before = self.call("get_element_properties", elementHandle=content)
         track = next(
-            t
-            for t in self.menu_controls()
-            if t.get("accessibleRole") == "Checkbox"
-            and t["accessibleLabel"] == "Microphone"
+            control
+            for control in self.menu_controls()
+            if control.get("accessibleRole") == "Checkbox"
+            and control["accessibleLabel"] == "Microphone"
         )
         self.call(
             "invoke_accessibility_action",

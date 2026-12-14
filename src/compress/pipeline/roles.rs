@@ -27,6 +27,7 @@ pub(in crate::compress) fn matching_stream_role(
     if video_stream_id == Some(stream_id) {
         return Some(PadRole::Video);
     }
+
     audio
         .iter()
         .position(|track| track.stream_id.as_deref() == Some(stream_id))
@@ -50,15 +51,21 @@ pub(in crate::compress) fn fallback_role(
     kind: PadKind,
     audio_ordinal: &AtomicUsize,
 ) -> PadRole {
-    match kind {
-        PadKind::Video if video_stream_id.is_none() => PadRole::Video,
-        PadKind::Audio if audio.iter().all(|track| track.stream_id.is_none()) => {
-            let ordinal = audio_ordinal.fetch_add(1, Ordering::Relaxed);
-            match audio.iter().position(|track| track.ordinal == ordinal) {
-                Some(position) => PadRole::Audio(position),
-                None => PadRole::Discard,
-            }
-        }
-        _ => PadRole::Discard,
+    let is_video = matches!(kind, PadKind::Video) && video_stream_id.is_none();
+    if is_video {
+        return PadRole::Video;
     }
+
+    let has_audio_ids = audio.iter().any(|track| track.stream_id.is_some());
+    if matches!(kind, PadKind::Audio) && !has_audio_ids {
+        let ordinal = audio_ordinal.fetch_add(1, Ordering::Relaxed);
+        let position = audio.iter().position(|track| track.ordinal == ordinal);
+
+        return match position {
+            Some(position) => PadRole::Audio(position),
+            None => PadRole::Discard,
+        };
+    }
+
+    PadRole::Discard
 }

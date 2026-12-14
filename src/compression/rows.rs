@@ -54,8 +54,8 @@ impl SourceRows {
 
     pub(super) fn rows(&self, source: &Path) -> &[usize] {
         match self.rows_by_source.get(source) {
-            Some(rows) => rows,
             None => &[],
+            Some(rows) => rows,
         }
     }
 
@@ -79,6 +79,7 @@ pub(super) fn active_row(ui: &AppWindow, rows: &SourceRows, source: &Path) -> Ac
         if found.is_some() {
             return ActiveRow::Ambiguous;
         }
+
         found = Some(*index);
     }
     found.map_or(ActiveRow::Missing, ActiveRow::Unique)

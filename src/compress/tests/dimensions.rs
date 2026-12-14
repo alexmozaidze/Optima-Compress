@@ -1,11 +1,15 @@
 use crate::EncodingOptions;
 use crate::compress::EncodeError;
-use crate::compress::plan::{output_dimensions, prepare_options};
+use crate::compress::plan::{SourceSize, output_dimensions, prepare_options};
 use crate::test_support::encoding_options;
 
 fn dimensions(options: &EncodingOptions) -> Result<(u32, u32), EncodeError> {
     let prepared = prepare_options(options)?;
-    output_dimensions(16, 16, prepared.resolution)
+    let source = SourceSize {
+        width: 16,
+        height: 16,
+    };
+    output_dimensions(source, prepared.resolution)
 }
 
 #[test]

@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { AudioTrack } from "../clip-model.slint";
+import { AudioBadgeReport, AudioTrack } from "../clip-model.slint";
 import { AudioTrackBadge } from "audio-track-badge.slint";
 
 export component EncodingFooter inherits GridLayout {
@@ -12,7 +12,7 @@ export component EncodingFooter inherits GridLayout {
     in property <length> audio-badges-width;
     in property <int> audio-revision;
     in property <bool> phone;
-    callback audio-reported(int, int, length);
+    callback audio-reported(AudioBadgeReport);
 
     min-width: 0px;
     spacing-horizontal: 16px;
@@ -84,7 +84,7 @@ export component EncodingFooter inherits GridLayout {
             track: track;
             track-number: index + 1;
             revision: root.audio-revision;
-            reported(revision, count, width) => { root.audio-reported(revision, count, width); }
+            reported(report) => { root.audio-reported(report); }
         }
     }
 }

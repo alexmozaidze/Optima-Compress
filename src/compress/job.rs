@@ -46,6 +46,7 @@ pub(super) fn prepare_job(
     if cancel.load(Ordering::Relaxed) {
         return Err(EncodeError::Cancelled);
     }
+
     let resolved = plan::resolve_options(prepared, encoder, &video, audio_stream_indices.len())?;
     let audio_track_bitrates = &resolved.bitrate.audio_track_bitrates;
     let selection = stream_selection(&video, &audio_stream_indices, audio_track_bitrates)?;
@@ -75,6 +76,7 @@ pub(super) fn run_analysis_pass(
     if cancel.load(Ordering::Relaxed) {
         return Err(EncodeError::Cancelled);
     }
+
     let analysis_bytes = job.files.pass1_bytes(job.options.encoder)?;
     if analysis_bytes == 0 {
         return Err(EncodeError::AnalysisMissing);
@@ -102,9 +104,13 @@ pub(super) fn run_final_pass(
     if cancel.load(Ordering::Relaxed) {
         return Err(EncodeError::Cancelled);
     }
+
     let output_path = job.files.finalize()?;
     if cancel.load(Ordering::Relaxed) {
-        let _ = std::fs::remove_file(&output_path);
+        if let Err(error) = std::fs::remove_file(&output_path) {
+            eprintln!("Cannot remove the cancelled output {output_path:?}: {error}");
+        }
+
         return Err(EncodeError::Cancelled);
     }
 

@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::EncodeError;
 use super::plan::VideoEncoder;
 
+// NOTE: one counter keeps concurrent jobs in separate directories without an id parameter.
 static NEXT_JOB_ID: AtomicU64 = AtomicU64::new(1);
 
 const X264_CACHE_FILE: &str = "x264-two-pass";
@@ -47,22 +48,14 @@ impl JobFiles {
         if encoder.writes_analysis_file() {
             return file_length(&self.analysis_output);
         }
+
         let entries = std::fs::read_dir(&self.directory)
             .map_err(|source| EncodeError::AnalysisData { source })?;
         let mut total = 0;
         for entry in entries {
             let entry = entry.map_err(|source| EncodeError::AnalysisData { source })?;
-            let file_name = entry.file_name();
-            let is_encoder_cache = file_name.to_string_lossy().starts_with(X264_CACHE_FILE);
-            if !is_encoder_cache {
-                continue;
-            }
-            let metadata = entry
-                .metadata()
-                .map_err(|source| EncodeError::AnalysisData { source })?;
-            if metadata.is_file() {
-                total += metadata.len();
-            }
+
+            total += encoder_cache_bytes(entry)?;
         }
 
         Ok(total)
@@ -78,11 +71,18 @@ impl JobFiles {
                     .join(format!("{}-{attempt}.mp4", self.stem)),
             };
             match publish(&self.temporary_output, &destination) {
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => attempt += 1,
                 Ok(()) => {
-                    let _ = std::fs::remove_file(&self.temporary_output);
+                    // NOTE: the job directory removes the remaining name if this fails.
+                    if let Err(error) = std::fs::remove_file(&self.temporary_output) {
+                        eprintln!(
+                            "Cannot unlink the temporary output {:?}: {error}",
+                            self.temporary_output
+                        );
+                    }
+
                     return Ok(destination);
                 }
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => attempt += 1,
                 Err(error) => {
                     self.keep_directory = true;
                     return Err(EncodeError::Finalize {
@@ -94,6 +94,23 @@ impl JobFiles {
             }
         }
     }
+}
+
+fn encoder_cache_bytes(entry: std::fs::DirEntry) -> Result<u64, EncodeError> {
+    let file_name = entry.file_name();
+    let is_encoder_cache = file_name.to_string_lossy().starts_with(X264_CACHE_FILE);
+    if !is_encoder_cache {
+        return Ok(0);
+    }
+
+    let metadata = entry
+        .metadata()
+        .map_err(|source| EncodeError::AnalysisData { source })?;
+    if !metadata.is_file() {
+        return Ok(0);
+    }
+
+    Ok(metadata.len())
 }
 
 fn file_length(path: &Path) -> Result<u64, EncodeError> {
@@ -120,13 +137,21 @@ fn create_job_directory(output_directory: &Path) -> Result<PathBuf, EncodeError>
 
 impl Drop for JobFiles {
     fn drop(&mut self) {
-        if !self.keep_directory {
-            let _ = std::fs::remove_dir_all(&self.directory);
+        if self.keep_directory {
+            return;
+        }
+
+        // NOTE: Drop cannot report, so a failed removal is logged rather than discarded.
+        if let Err(error) = std::fs::remove_dir_all(&self.directory) {
+            eprintln!(
+                "Cannot remove the compression directory {:?}: {error}",
+                self.directory
+            );
         }
     }
 }
 
-fn publish(source: &Path, destination: &Path) -> std::io::Result<()> {
+pub(super) fn publish(source: &Path, destination: &Path) -> std::io::Result<()> {
     match std::fs::hard_link(source, destination) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(error),
@@ -142,18 +167,23 @@ pub(super) fn publish_by_copy(source: &Path, destination: &Path) -> std::io::Res
         .create_new(true)
         .open(destination)?;
     let result = std::io::copy(&mut input, &mut output).map(|_| ());
-    if result.is_err() {
-        let _ = std::fs::remove_file(destination);
+    if result.is_err()
+        && let Err(error) = std::fs::remove_file(destination)
+    {
+        eprintln!("Cannot remove the partial copy {destination:?}: {error}");
     }
 
     result
 }
 
+#[cfg(windows)]
 pub(crate) fn default_output_directory() -> Result<PathBuf, EncodeError> {
-    #[cfg(windows)]
-    return windows_output_directory();
-    #[cfg(not(windows))]
-    return unix_output_directory();
+    windows_output_directory()
+}
+
+#[cfg(not(windows))]
+pub(crate) fn default_output_directory() -> Result<PathBuf, EncodeError> {
+    unix_output_directory()
 }
 
 #[cfg(windows)]
@@ -170,39 +200,4 @@ fn unix_output_directory() -> Result<PathBuf, EncodeError> {
         return Err(EncodeError::MissingHomeDirectory);
     };
     Ok(PathBuf::from(home).join("Videos").join("Compressed"))
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::publish;
-    use std::os::unix::fs::MetadataExt;
-
-    #[test]
-    fn publish_falls_back_when_hard_links_cross_devices() {
-        let source_directory = std::path::Path::new("/dev/shm");
-        if !source_directory.is_dir() {
-            return;
-        }
-        let destination_directory = std::env::temp_dir();
-        if std::fs::metadata(source_directory)
-            .expect("source mount")
-            .dev()
-            == std::fs::metadata(&destination_directory)
-                .expect("destination mount")
-                .dev()
-        {
-            return;
-        }
-        let source = source_directory.join(format!("optima-publish-{}.bin", std::process::id()));
-        let destination =
-            destination_directory.join(format!("optima-publish-{}.bin", std::process::id()));
-        std::fs::write(&source, b"encoded").expect("write source");
-        let _ = std::fs::remove_file(&destination);
-
-        publish(&source, &destination).expect("copy fallback across devices");
-
-        assert_eq!(std::fs::read(&destination).unwrap(), b"encoded");
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&destination);
-    }
 }

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use slint::{Model, ModelRc, VecModel};
 
-use super::{clip, run_for, run_until, set_clips, test_ui};
+use super::{TestClip, clip, run_for, run_until, set_clips, test_ui};
 use crate::ClipState;
 use crate::compression::worker::{JobControl, cancel_discarding_output, cancel_keeping_output};
 use crate::compression::{Compressor, connect_compression};
@@ -15,7 +15,11 @@ pub(super) fn cancel_and_delete_stop_workers_and_ignore_stale_progress() {
     let source = directory.file("long.mkv");
     write_compression_video(&source);
     let ui = test_ui();
-    let mut long_clip = clip(source.clone(), true, "1");
+    let mut long_clip = clip(TestClip {
+        source: source.clone(),
+        selected: true,
+        target_size: "1",
+    });
     long_clip.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
     set_clips(&ui, vec![long_clip]);
     let output_directory = directory.file("output");
@@ -45,7 +49,11 @@ pub(super) fn cancel_and_delete_stop_workers_and_ignore_stale_progress() {
         clip.state == ClipState::Compressing && clip.progress > 0.0
     });
     ui.invoke_delete_requested();
-    let mut replacement = clip(source, false, "1");
+    let mut replacement = clip(TestClip {
+        source,
+        selected: false,
+        target_size: "1",
+    });
     replacement.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
     set_clips(&ui, vec![replacement]);
     // NOTE: this wait is the assertion: an in-flight progress update must not reach the new row.

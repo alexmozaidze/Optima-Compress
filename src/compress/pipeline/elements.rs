@@ -9,7 +9,7 @@ use super::linker::PassLink;
 
 use crate::compress::EncodeError;
 use crate::compress::files::JobFiles;
-use crate::compress::plan::{Av1Encoder, ResolvedOptions, VideoEncoder, av1_factory};
+use crate::compress::plan::{Av1Encoder, VideoEncoder, av1_factory};
 
 pub(super) const URI_DECODE: &str = "uridecodebin";
 pub(super) const QUEUE: &str = "queue";
@@ -85,20 +85,14 @@ pub(super) fn link_decode_pad(
     link_pads(pad.clone(), &sink)
 }
 
-pub(super) fn link_audio_pad(
-    pad: &gst::Pad,
-    position: usize,
-    track: &SelectedAudio,
-    link: &PassLink,
-    pipeline: &gst::Pipeline,
-) -> Result<(), EncodeError> {
+pub(super) fn link_audio_pad(pad: &gst::Pad, audio: AudioLink<'_>) -> Result<(), EncodeError> {
     let queue = make_element(QUEUE)?;
     let convert = make_element(AUDIO_CONVERT)?;
     let resample = make_element(AUDIO_RESAMPLE)?;
-    let final_pass = matches!(link, PassLink::Final { .. });
+    let final_pass = matches!(audio.link, PassLink::Final { .. });
     let tail = if final_pass {
         let encoder = make_element(AAC_ENCODER)?;
-        encoder.set_property("bitrate", track.bitrate_bps as i32);
+        encoder.set_property("bitrate", audio.track.bitrate_bps as i32);
         encoder
     } else {
         let sink = make_element(FAKE_SINK)?;
@@ -106,25 +100,43 @@ pub(super) fn link_audio_pad(
         sink
     };
     let elements = [&queue, &convert, &resample, &tail];
-    pipeline
+    audio
+        .pipeline
         .add_many(elements)
-        .map_err(|source| EncodeError::AudioTrackAdd { position, source })?;
+        .map_err(|source| EncodeError::AudioTrackAdd {
+            position: audio.position,
+            source,
+        })?;
     for element in elements {
         element
             .sync_state_with_parent()
-            .map_err(|source| EncodeError::AudioTrackStart { position, source })?;
+            .map_err(|source| EncodeError::AudioTrackStart {
+                position: audio.position,
+                source,
+            })?;
     }
     link_decode_pad(pad, &queue)?;
     link_elements(&queue, &convert)?;
     link_elements(&convert, &resample)?;
     link_elements(&resample, &tail)?;
-    let PassLink::Final { mux } = link else {
+    let PassLink::Final { mux } = audio.link else {
         return Ok(());
     };
     let mux_pad = mux
-        .request_pad_simple(&format!("audio_{position}"))
-        .ok_or(EncodeError::AudioTrackOutput { position })?;
+        .request_pad_simple(&format!("audio_{}", audio.position))
+        .ok_or(EncodeError::AudioTrackOutput {
+            position: audio.position,
+        })?;
+
     link_pads(source_pad(&tail)?, &mux_pad)
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct AudioLink<'a> {
+    pub position: usize,
+    pub track: &'a SelectedAudio,
+    pub link: &'a PassLink,
+    pub pipeline: &'a gst::Pipeline,
 }
 
 pub(super) fn link_discard_pad(
@@ -142,36 +154,50 @@ pub(super) fn link_discard_pad(
     link_decode_pad(pad, &sink)
 }
 
+#[derive(Clone, Copy)]
+pub(in crate::compress) struct EncoderSettings<'a> {
+    pub pass: u8,
+    pub video_bitrate_bps: u32,
+    pub encoder_cache: &'a Path,
+}
+
 pub(in crate::compress) fn create_video_encoder(
-    options: &ResolvedOptions,
-    pass: u8,
-    video_bitrate_bps: u32,
-    encoder_cache: &Path,
+    encoder: VideoEncoder,
+    settings: EncoderSettings<'_>,
 ) -> Result<gst::Element, EncodeError> {
-    match options.encoder {
-        VideoEncoder::H264 => {
-            let encoder = make_element(VideoEncoder::H264.factory())?;
-            encoder.set_property_from_str("pass", if pass == 1 { "pass1" } else { "pass2" });
-            encoder.set_property("bitrate", video_bitrate_bps.div_ceil(1000));
-            encoder.set_property_from_str("speed-preset", "medium");
-            encoder.set_property("multipass-cache-file", path_to_location(encoder_cache)?);
-            Ok(encoder)
-        }
-        VideoEncoder::Av1(Av1Encoder::Svt) => {
-            let encoder = make_element(av1_factory(Av1Encoder::Svt))?;
-            encoder.set_property("target-bitrate", video_bitrate_bps.div_ceil(1000));
-            encoder.set_property("preset", 10u32);
-            Ok(encoder)
-        }
-        VideoEncoder::Av1(Av1Encoder::Rav1e) => {
-            let bitrate =
-                i32::try_from(video_bitrate_bps).map_err(|_| EncodeError::Rav1eBitrateTooLarge)?;
-            let encoder = make_element(av1_factory(Av1Encoder::Rav1e))?;
-            encoder.set_property("bitrate", bitrate);
-            encoder.set_property("speed-preset", 6u32);
-            Ok(encoder)
-        }
+    match encoder {
+        VideoEncoder::H264 => h264_encoder(settings),
+        VideoEncoder::Av1(Av1Encoder::Svt) => svt_av1_encoder(settings.video_bitrate_bps),
+        VideoEncoder::Av1(Av1Encoder::Rav1e) => rav1e_encoder(settings.video_bitrate_bps),
     }
+}
+
+fn h264_encoder(settings: EncoderSettings<'_>) -> Result<gst::Element, EncodeError> {
+    let encoder = make_element(VideoEncoder::H264.factory())?;
+    encoder.set_property_from_str("pass", if settings.pass == 1 { "pass1" } else { "pass2" });
+    encoder.set_property("bitrate", settings.video_bitrate_bps.div_ceil(1000));
+    encoder.set_property_from_str("speed-preset", "medium");
+    encoder.set_property(
+        "multipass-cache-file",
+        path_to_location(settings.encoder_cache)?,
+    );
+    Ok(encoder)
+}
+
+fn svt_av1_encoder(video_bitrate_bps: u32) -> Result<gst::Element, EncodeError> {
+    let encoder = make_element(av1_factory(Av1Encoder::Svt))?;
+    encoder.set_property("target-bitrate", video_bitrate_bps.div_ceil(1000));
+    encoder.set_property("preset", 10u32);
+    Ok(encoder)
+}
+
+fn rav1e_encoder(video_bitrate_bps: u32) -> Result<gst::Element, EncodeError> {
+    let bitrate =
+        i32::try_from(video_bitrate_bps).map_err(|_| EncodeError::Rav1eBitrateTooLarge)?;
+    let encoder = make_element(av1_factory(Av1Encoder::Rav1e))?;
+    encoder.set_property("bitrate", bitrate);
+    encoder.set_property("speed-preset", 6u32);
+    Ok(encoder)
 }
 
 pub(super) fn analysis_output_sink(
@@ -181,6 +207,7 @@ pub(super) fn analysis_output_sink(
     if !encoder.writes_analysis_file() {
         return make_element(FAKE_SINK);
     }
+
     let sink = make_element(FILE_SINK)?;
     sink.set_property("location", path_to_location(output)?);
     sink.set_property("async", false);

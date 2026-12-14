@@ -67,6 +67,7 @@ fn channel_layout(mask: u64, channels: u32) -> Option<String> {
     if mask == (surround | bit(Position::SideLeft) | bit(Position::SideRight)) {
         return Some("7.1".into());
     }
+
     match channels {
         0 => None,
         1 => Some("Mono".into()),
@@ -81,6 +82,7 @@ fn sample_rate_label(rate: u32) -> String {
     if remainder == 0 {
         return format!("{kilohertz} kHz");
     }
+
     let fraction = format!("{remainder:03}");
     let fraction = fraction.trim_end_matches('0');
     format!("{kilohertz}.{fraction} kHz")

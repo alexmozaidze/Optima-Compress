@@ -13,6 +13,7 @@ fn appended_feedback(previous: &str, message: &str) -> Option<String> {
     if message.is_empty() {
         return None;
     }
+
     let combined = if previous.is_empty() {
         message.to_owned()
     } else {
@@ -26,6 +27,7 @@ fn bounded_feedback(text: String) -> String {
     if text.len() <= FEEDBACK_BYTE_CAP {
         return text;
     }
+
     let mut boundary = text.len() - FEEDBACK_BYTE_CAP;
     while !text.is_char_boundary(boundary) {
         boundary += 1;

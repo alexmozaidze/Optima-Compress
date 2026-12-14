@@ -1,6 +1,6 @@
 use slint::{Model, ModelRc, VecModel};
 
-use super::{clip, run_until, set_clips, test_ui};
+use super::{TestClip, clip, run_until, set_clips, test_ui};
 use crate::ClipState;
 use crate::compression::{Compressor, connect_compression};
 use crate::test_support::{TestDirectory, write_compression_video};
@@ -10,12 +10,20 @@ pub(super) fn deleting_an_earlier_duplicate_still_records_the_output() {
     let source = directory.file("shared.mkv");
     write_compression_video(&source);
     let ui = test_ui();
-    let mut finished = clip(source.clone(), false, "1");
+    let mut finished = clip(TestClip {
+        source: source.clone(),
+        selected: false,
+        target_size: "1",
+    });
     finished.state = ClipState::Finished;
     finished.progress = 1.0;
     finished.output_path = "old.mp4".into();
     finished.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
-    let mut waiting = clip(source.clone(), true, "1");
+    let mut waiting = clip(TestClip {
+        source: source.clone(),
+        selected: true,
+        target_size: "1",
+    });
     waiting.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
     set_clips(&ui, vec![finished, waiting]);
     let output_directory = directory.file("output");
@@ -52,11 +60,23 @@ pub(super) fn deleting_an_earlier_duplicate_keeps_the_job_on_the_real_row() {
     let source = directory.file("shared.mkv");
     write_compression_video(&source);
     let ui = test_ui();
-    let mut first = clip(source.clone(), false, "1");
+    let mut first = clip(TestClip {
+        source: source.clone(),
+        selected: false,
+        target_size: "1",
+    });
     first.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
-    let mut second = clip(source.clone(), true, "1");
+    let mut second = clip(TestClip {
+        source: source.clone(),
+        selected: true,
+        target_size: "1",
+    });
     second.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
-    let mut third = clip(source.clone(), false, "1");
+    let mut third = clip(TestClip {
+        source: source.clone(),
+        selected: false,
+        target_size: "1",
+    });
     third.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
     set_clips(&ui, vec![first, second, third]);
     let output_directory = directory.file("output");
@@ -106,11 +126,23 @@ pub(super) fn cancelling_after_an_earlier_duplicate_deletion_stops_the_job() {
     let source = directory.file("shared.mkv");
     write_compression_video(&source);
     let ui = test_ui();
-    let mut first = clip(source.clone(), false, "1");
+    let mut first = clip(TestClip {
+        source: source.clone(),
+        selected: false,
+        target_size: "1",
+    });
     first.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
-    let mut second = clip(source.clone(), true, "1");
+    let mut second = clip(TestClip {
+        source: source.clone(),
+        selected: true,
+        target_size: "1",
+    });
     second.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
-    let mut third = clip(source.clone(), false, "1");
+    let mut third = clip(TestClip {
+        source: source.clone(),
+        selected: false,
+        target_size: "1",
+    });
     third.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
     set_clips(&ui, vec![first, second, third]);
     let output_directory = directory.file("output");

@@ -1,5 +1,5 @@
-use crate::compress::files::{JobFiles, publish_by_copy};
-use crate::test_support::TestDirectory;
+use crate::compress::files::{JobFiles, publish, publish_by_copy};
+use crate::test_support::{TestDirectory, discard};
 
 #[test]
 fn finalizing_never_overwrites_and_derives_suffixes_from_the_source_stem() {
@@ -16,14 +16,20 @@ fn finalizing_never_overwrites_and_derives_suffixes_from_the_source_stem() {
     let output_path = files.finalize().expect("finalize output");
 
     assert_eq!(output_path, output_directory.join("clip-3.mp4"));
-    assert_eq!(std::fs::metadata(&output_path).unwrap().len(), 7);
-    assert_eq!(std::fs::read(&output_path).unwrap(), b"encoded");
     assert_eq!(
-        std::fs::read(output_directory.join("clip.mp4")).unwrap(),
+        std::fs::metadata(&output_path).expect("read output").len(),
+        7
+    );
+    assert_eq!(
+        std::fs::read(&output_path).expect("read output"),
+        b"encoded"
+    );
+    assert_eq!(
+        std::fs::read(output_directory.join("clip.mp4")).expect("read first output"),
         b"first"
     );
     assert_eq!(
-        std::fs::read(output_directory.join("clip-2.mp4")).unwrap(),
+        std::fs::read(output_directory.join("clip-2.mp4")).expect("read second output"),
         b"second"
     );
     assert!(!temporary_output.exists(), "the temporary file is consumed");
@@ -40,9 +46,54 @@ fn copy_fallback_never_overwrites_an_existing_output() {
     let error = publish_by_copy(&source, &destination)
         .expect_err("an existing output must not be overwritten");
     assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
-    assert_eq!(std::fs::read(&destination).unwrap(), b"original");
+    assert_eq!(
+        std::fs::read(&destination).expect("read output"),
+        b"original"
+    );
 
     let fresh = directory.file("fresh.mp4");
     publish_by_copy(&source, &fresh).expect("copy to a fresh path");
-    assert_eq!(std::fs::read(&fresh).unwrap(), b"encoded");
+    assert_eq!(
+        std::fs::read(&fresh).expect("read fresh output"),
+        b"encoded"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn publish_falls_back_when_hard_links_cross_devices() {
+    use std::os::unix::fs::MetadataExt;
+
+    let source_directory = std::path::Path::new("/dev/shm");
+    if !source_directory.is_dir() {
+        eprintln!("skipping cross-device publish: /dev/shm is absent");
+
+        return;
+    }
+
+    let directory = TestDirectory::new("compress-cross-device");
+    let source_device = std::fs::metadata(source_directory)
+        .expect("source mount")
+        .dev();
+    let destination_device = std::fs::metadata(&directory.path)
+        .expect("destination mount")
+        .dev();
+    let is_same_device = source_device == destination_device;
+    if is_same_device {
+        eprintln!("skipping cross-device publish: /dev/shm shares the destination filesystem");
+
+        return;
+    }
+
+    let source = source_directory.join(format!("optima-publish-{}.bin", std::process::id()));
+    let destination = directory.file("published.mp4");
+    std::fs::write(&source, b"encoded").expect("write source");
+
+    publish(&source, &destination).expect("copy fallback across devices");
+
+    assert_eq!(
+        std::fs::read(&destination).expect("read destination"),
+        b"encoded"
+    );
+    discard(&source);
 }

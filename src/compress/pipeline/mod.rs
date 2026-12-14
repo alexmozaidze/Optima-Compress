@@ -54,6 +54,7 @@ fn pass_number(output: PassOutput) -> u8 {
     }
 }
 
+/// State written by pad-added callbacks: link counters read at EOS, and the first setup error, which the 100 ms poll reports before EOS.
 #[derive(Default)]
 struct SignalState {
     setup_error: Mutex<Option<EncodeError>>,
@@ -67,6 +68,14 @@ pub(super) struct PassSignals {
     expected_audio_tracks: usize,
 }
 
+struct PassWatch<'a> {
+    pipeline: &'a gst::Pipeline,
+    bus: &'a gst::Bus,
+    pass: u8,
+    duration_seconds: f64,
+    cancel: &'a AtomicBool,
+}
+
 pub(super) fn run_pass(
     spec: PassSpec<'_>,
     duration_seconds: f64,
@@ -78,16 +87,19 @@ pub(super) fn run_pass(
     pipeline
         .set_state(gst::State::Playing)
         .map_err(|source| EncodeError::CompressionStart { source })?;
-    let result = wait_for_pass(
-        &pipeline,
-        &bus,
-        pass_number(spec.output),
-        &signals,
+    let watch = PassWatch {
+        pipeline: &pipeline,
+        bus: &bus,
+        pass: pass_number(spec.output),
         duration_seconds,
         cancel,
-        progress,
-    );
-    let _ = pipeline.set_state(gst::State::Null);
+    };
+    let result = wait_for_pass(watch, &signals, progress);
+
+    if let Err(error) = pipeline.set_state(gst::State::Null) {
+        eprintln!("Cannot stop the compression pipeline: {error}");
+    }
+
     result
 }
 
@@ -146,45 +158,52 @@ fn record_setup_error(error: &Mutex<Option<EncodeError>>, failure: EncodeError) 
     }
 }
 
+enum PassEvent {
+    Eos,
+    Error(EncodeError),
+}
+
+fn poll_pass_event(watch: &PassWatch<'_>, signals: &PassSignals) -> Option<PassEvent> {
+    if watch.cancel.load(Ordering::Relaxed) {
+        return Some(PassEvent::Error(EncodeError::Cancelled));
+    }
+    if let Some(error) = setup_failure(&signals.state) {
+        return Some(PassEvent::Error(error));
+    }
+
+    let message = watch.bus.timed_pop_filtered(
+        gst::ClockTime::from_nseconds(100_000_000),
+        &[gst::MessageType::Eos, gst::MessageType::Error],
+    )?;
+    match message.view() {
+        gst::MessageView::Eos(_) => Some(PassEvent::Eos),
+        gst::MessageView::Error(error) => Some(PassEvent::Error(EncodeError::PassFailed {
+            pass: watch.pass,
+            message: error.error().to_string(),
+            debug: error.debug().map(|debug| debug.to_string()),
+        })),
+        _ => None,
+    }
+}
+
 fn wait_for_pass(
-    pipeline: &gst::Pipeline,
-    bus: &gst::Bus,
-    pass: u8,
+    watch: PassWatch<'_>,
     signals: &PassSignals,
-    duration_seconds: f64,
-    cancel: &AtomicBool,
     progress: &mut dyn FnMut(u8, f32),
 ) -> Result<(), EncodeError> {
     loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(EncodeError::Cancelled);
+        match poll_pass_event(&watch, signals) {
+            Some(PassEvent::Eos) => break,
+            Some(PassEvent::Error(error)) => return Err(error),
+            None => {}
         }
-        if let Some(error) = setup_failure(&signals.state) {
-            return Err(error);
-        }
-        if let Some(message) = bus.timed_pop_filtered(
-            gst::ClockTime::from_nseconds(100_000_000),
-            &[gst::MessageType::Eos, gst::MessageType::Error],
-        ) {
-            match message.view() {
-                gst::MessageView::Eos(_) => break,
-                gst::MessageView::Error(error) => {
-                    return Err(EncodeError::PassFailed {
-                        pass,
-                        message: error.error().to_string(),
-                        debug: error.debug().map(|debug| debug.to_string()),
-                    });
-                }
-                _ => {}
-            }
-        }
-        if let Some(position) = pipeline.query_position::<gst::ClockTime>() {
-            let fraction =
-                (position.nseconds() as f64 / 1_000_000_000.0 / duration_seconds).clamp(0.0, 1.0);
-            progress(pass, fraction as f32);
+        if let Some(position) = watch.pipeline.query_position::<gst::ClockTime>() {
+            let fraction = (position.nseconds() as f64 / 1_000_000_000.0 / watch.duration_seconds)
+                .clamp(0.0, 1.0);
+            progress(watch.pass, fraction as f32);
         }
     }
-    if cancel.load(Ordering::Relaxed) {
+    if watch.cancel.load(Ordering::Relaxed) {
         return Err(EncodeError::Cancelled);
     }
     if let Some(error) = setup_failure(&signals.state) {

@@ -86,26 +86,28 @@ impl CompressionState {
         id
     }
 
-    fn register(&self, source: PathBuf, id: u64, control: Arc<JobControl>, occurrence: usize) {
-        self.jobs.borrow_mut().insert(
-            source,
-            JobHandle {
-                id,
-                control,
-                source_occurrence: occurrence,
-            },
-        );
+    fn register(&self, source: PathBuf, handle: JobHandle) {
+        self.jobs.borrow_mut().insert(source, handle);
     }
 }
 
-pub(super) fn queue_selected(
-    ui: &AppWindow,
-    sender: &Sender<Command>,
-    state: &Rc<CompressionState>,
-    timer: &Rc<slint::Timer>,
-) {
-    let clips = ui.get_clips();
-    let rows = SourceRows::collect(ui);
+#[derive(Clone, Copy)]
+pub(super) struct QueueTarget<'a> {
+    pub(super) ui: &'a AppWindow,
+    pub(super) sender: &'a Sender<Command>,
+    pub(super) state: &'a Rc<CompressionState>,
+}
+
+struct JobOrder {
+    clip: ClipData,
+    source: PathBuf,
+    audio_stream_indices: Vec<usize>,
+    occurrence: usize,
+}
+
+pub(super) fn queue_selected(target: QueueTarget<'_>, timer: &Rc<slint::Timer>) {
+    let clips = target.ui.get_clips();
+    let rows = SourceRows::collect(target.ui);
     let mut queued = false;
     let mut queued_by_source: HashMap<PathBuf, (ClipData, Vec<usize>)> = HashMap::new();
 
@@ -121,75 +123,88 @@ pub(super) fn queue_selected(
         if !is_queued {
             continue;
         }
+
         let audio_stream_indices = enabled_audio_indices(&clip);
-        if let Some((first, first_audio)) = queued_by_source.get(&source) {
-            let uses_different_settings =
-                first.options != clip.options || *first_audio != audio_stream_indices;
-            if uses_different_settings {
-                append_feedback_message(
-                    ui,
-                    format!(
-                        "{}: another row for this file is already queued; it uses that row's \
-                         settings.",
-                        clip.file_name
-                    ),
-                );
-            }
+        if let Some(previous) = queued_by_source.get(&source) {
+            warn_conflicting_duplicate(target.ui, &clip, previous, &audio_stream_indices);
             continue;
         }
-        if state.has_job(&source) {
+        if target.state.has_job(&source) {
             append_feedback_message(
-                ui,
+                target.ui,
                 format!("{}: this file is already being compressed.", clip.file_name),
             );
             continue;
         }
-        if start_job(
-            ui,
-            sender,
-            state,
-            &clip,
-            source.clone(),
-            audio_stream_indices.clone(),
-            row.occurrence,
-        ) {
-            queued_by_source.insert(source, (clip.clone(), audio_stream_indices));
+
+        let order = JobOrder {
+            clip: clip.clone(),
+            source: source.clone(),
+            audio_stream_indices: audio_stream_indices.clone(),
+            occurrence: row.occurrence,
+        };
+        if start_job(target, order) {
+            queued_by_source.insert(source, (clip, audio_stream_indices));
             queued = true;
         }
     }
     if queued {
-        start_update_polling(state, timer);
+        start_update_polling(target.state, timer);
     }
 }
 
-fn start_job(
+fn warn_conflicting_duplicate(
     ui: &AppWindow,
-    sender: &Sender<Command>,
-    state: &Rc<CompressionState>,
     clip: &ClipData,
-    source: PathBuf,
-    audio_stream_indices: Vec<usize>,
-    source_occurrence: usize,
-) -> bool {
-    let id = state.next_job_id();
+    previous: &(ClipData, Vec<usize>),
+    audio_stream_indices: &[usize],
+) {
+    let (previous_clip, previous_audio) = previous;
+    let uses_different_settings =
+        previous_clip.options != clip.options || *previous_audio != audio_stream_indices;
+    if !uses_different_settings {
+        return;
+    }
+
+    append_feedback_message(
+        ui,
+        format!(
+            "{}: another row for this file is already queued; it uses that row's settings.",
+            clip.file_name
+        ),
+    );
+}
+
+fn start_job(target: QueueTarget<'_>, order: JobOrder) -> bool {
+    let id = target.state.next_job_id();
     let control = Arc::new(JobControl::new());
-    state.register(source.clone(), id, control.clone(), source_occurrence);
+    let handle = JobHandle {
+        id,
+        control: control.clone(),
+        source_occurrence: order.occurrence,
+    };
+    target.state.register(order.source.clone(), handle);
     let command = Command::Start(StartJob {
         id,
         request: EncodeRequest {
-            source: source.clone(),
-            options: clip.options.clone(),
-            audio_stream_indices,
+            source: order.source.clone(),
+            options: order.clip.options,
+            audio_stream_indices: order.audio_stream_indices,
         },
         control,
     });
-    if let Err(error) = sender.send(command) {
-        state.remove_job(&source);
+    if let Err(error) = target.sender.send(command) {
+        target.state.remove_job(&order.source);
         append_feedback_message(
-            ui,
-            format!("{}: Cannot queue compression: {error}", clip.file_name),
+            target.ui,
+            format!(
+                "{}: Cannot queue compression: {error}",
+                order.clip.file_name
+            ),
         );
+
         return false;
     }
+
     true
 }

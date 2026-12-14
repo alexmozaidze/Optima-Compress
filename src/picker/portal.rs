@@ -9,8 +9,7 @@ use slint::ComponentHandle;
 use crate::AppWindow;
 use crate::feedback::append_feedback_message;
 use crate::import::Importer;
-
-const VIDEO_EXTENSIONS: [&str; 6] = ["mp4", "mkv", "mov", "avi", "webm", "m4v"];
+use crate::picker::VIDEO_EXTENSIONS;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum PickerError {
@@ -65,6 +64,7 @@ fn local_picker_paths(files: Vec<Option<PathBuf>>) -> Result<Option<Vec<PathBuf>
     if files.is_empty() {
         return Ok(None);
     }
+
     let files = files
         .into_iter()
         .map(|path| path.ok_or(PickerError::NotLocal))
@@ -107,10 +107,13 @@ fn pick_files_via_portal() -> PickerResult {
 fn spawn_picker() -> Result<Receiver<PickerResult>, PickerError> {
     let (sender, receiver) = mpsc::channel();
     // NOTE: the portal dialog lives in another process, so a worker thread can block on it.
+    // NOTE: the dialog outlives the click, so this thread is detached rather than joined.
     std::thread::Builder::new()
         .name("video-picker".into())
         .spawn(move || {
-            let _ = sender.send(pick_files_via_portal());
+            if let Err(error) = sender.send(pick_files_via_portal()) {
+                eprintln!("Cannot deliver the picked files: {error}");
+            }
         })
         .map_err(PickerError::Spawn)?;
     Ok(receiver)
@@ -151,6 +154,7 @@ pub(crate) fn connect_with_opener(
         if click_receiver.borrow().is_some() {
             return;
         }
+
         let Some(ui) = click_handle.upgrade() else {
             return;
         };

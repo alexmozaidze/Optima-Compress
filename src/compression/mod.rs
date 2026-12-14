@@ -15,7 +15,7 @@ mod ui_state;
 mod updates;
 mod worker;
 
-use jobs::{CompressionState, queue_selected};
+use jobs::{CompressionState, QueueTarget, queue_selected};
 use selection::{SelectionAction, settle_compressing_rows, stop_selected};
 use ui_state::refresh_selection_counts;
 use updates::poll_updates;
@@ -25,14 +25,14 @@ pub(crate) struct Compressor {
     sender: Option<Sender<Command>>,
     state: Rc<CompressionState>,
     timer: Rc<slint::Timer>,
-    join: Option<JoinHandle<()>>,
+    worker: Option<JoinHandle<()>>,
 }
 
 impl Compressor {
     pub(crate) fn new(ui: &AppWindow, output_directory: PathBuf) -> std::io::Result<Self> {
         let (command_sender, command_receiver) = mpsc::channel();
         let (update_sender, update_receiver) = mpsc::channel();
-        let join = std::thread::Builder::new()
+        let worker = std::thread::Builder::new()
             .name("video-compression".into())
             .spawn(move || run_worker(command_receiver, update_sender, output_directory))?;
         let state = Rc::new(CompressionState::new(ui.as_weak(), update_receiver));
@@ -40,7 +40,7 @@ impl Compressor {
             sender: Some(command_sender),
             state,
             timer: Rc::new(slint::Timer::default()),
-            join: Some(join),
+            worker: Some(worker),
         })
     }
 
@@ -49,11 +49,13 @@ impl Compressor {
         for control in self.state.drain_controls() {
             cancel_keeping_output(&control);
         }
-        if let Some(sender) = self.sender.take() {
-            let _ = sender.send(Command::Shutdown);
+        if let Some(sender) = self.sender.take()
+            && let Err(error) = sender.send(Command::Shutdown)
+        {
+            eprintln!("The compression worker stopped before shutdown: {error}");
         }
-        if let Some(join) = self.join.take()
-            && let Err(error) = join.join()
+        if let Some(worker) = self.worker.take()
+            && let Err(error) = worker.join()
         {
             eprintln!("The compression worker failed while shutting down: {error:?}");
         }
@@ -77,7 +79,12 @@ pub(crate) fn connect_compression(ui: &AppWindow, compressor: &Compressor) {
         let Some(ui) = compress_ui.upgrade() else {
             return;
         };
-        queue_selected(&ui, &sender, &compress_state, &compress_timer);
+        let target = QueueTarget {
+            ui: &ui,
+            sender: &sender,
+            state: &compress_state,
+        };
+        queue_selected(target, &compress_timer);
     });
 
     let cancel_state = compressor.state.clone();
@@ -103,6 +110,7 @@ fn start_update_polling(state: &Rc<CompressionState>, timer: &Rc<slint::Timer>) 
     if timer.running() {
         return;
     }
+
     let poll_state = Rc::clone(state);
     let poll_ui = state.ui.clone();
     let poll_timer = Rc::clone(timer);

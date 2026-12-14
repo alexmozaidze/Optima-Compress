@@ -1,6 +1,6 @@
 use slint::{Model, ModelRc, VecModel};
 
-use super::{clip, run_until, set_clips, test_ui};
+use super::{TestClip, clip, run_until, set_clips, test_ui};
 use crate::compression::{Compressor, connect_compression};
 use crate::test_support::{TestDirectory, write_compression_video};
 use crate::{ClipData, ClipState};
@@ -10,9 +10,17 @@ pub(super) fn duplicate_source_rows_keep_the_unqueued_row_waiting() {
     let source = directory.file("shared.mkv");
     write_compression_video(&source);
     let ui = test_ui();
-    let mut first = clip(source.clone(), true, "1");
+    let mut first = clip(TestClip {
+        source: source.clone(),
+        selected: true,
+        target_size: "1",
+    });
     first.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
-    let mut second = clip(source, true, "2");
+    let mut second = clip(TestClip {
+        source,
+        selected: true,
+        target_size: "2",
+    });
     second.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
     set_clips(&ui, vec![first, second]);
     let mut compressor = Compressor::new(&ui, directory.file("output")).expect("create compressor");
@@ -93,9 +101,17 @@ pub(super) fn deleting_a_waiting_duplicate_lets_the_running_job_finish() {
     let source = directory.file("shared.mkv");
     write_compression_video(&source);
     let ui = test_ui();
-    let mut first = clip(source.clone(), true, "1");
+    let mut first = clip(TestClip {
+        source: source.clone(),
+        selected: true,
+        target_size: "1",
+    });
     first.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
-    let mut second = clip(source.clone(), true, "1");
+    let mut second = clip(TestClip {
+        source: source.clone(),
+        selected: true,
+        target_size: "1",
+    });
     second.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
     set_clips(&ui, vec![first, second]);
     let output_directory = directory.file("output");
@@ -133,11 +149,23 @@ pub(super) fn a_refused_duplicate_after_a_deletion_stays_waiting() {
     let source = directory.file("shared.mkv");
     write_compression_video(&source);
     let ui = test_ui();
-    let mut first = clip(source.clone(), false, "1");
+    let mut first = clip(TestClip {
+        source: source.clone(),
+        selected: false,
+        target_size: "1",
+    });
     first.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
-    let mut second = clip(source.clone(), true, "1");
+    let mut second = clip(TestClip {
+        source: source.clone(),
+        selected: true,
+        target_size: "1",
+    });
     second.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
-    let mut third = clip(source.clone(), false, "1");
+    let mut third = clip(TestClip {
+        source: source.clone(),
+        selected: false,
+        target_size: "1",
+    });
     third.audio_tracks = ModelRc::new(VecModel::from(Vec::new()));
     set_clips(&ui, vec![first, second, third]);
     let output_directory = directory.file("output");

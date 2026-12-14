@@ -9,6 +9,7 @@ use super::updates::{JobUpdate, UpdateKind};
 
 const PROGRESS_REPORT_STEP: f32 = 0.01;
 
+/// One job's cross-thread state: the UI and the worker both set the cancel flag, and the worker publishes the output path.
 #[derive(Debug)]
 pub(super) struct JobControl {
     pub(super) cancel: AtomicBool,
@@ -66,7 +67,10 @@ fn run_reporting_panics(id: u64, source: PathBuf, updates: &Sender<JobUpdate>, r
     let kind = UpdateKind::Failed(EncodeError::WorkerPanic {
         message: panic_message(panic_payload),
     });
-    let _ = send_update(updates, JobUpdate { id, source, kind });
+    let update = JobUpdate { id, source, kind };
+    if !send_update(updates, update) {
+        eprintln!("Cannot report a panicked encode job for {id}: the update channel is closed");
+    }
 }
 
 fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
@@ -96,6 +100,7 @@ fn run_job(job: StartJob, updates: &Sender<JobUpdate>, output_directory: &Path) 
         cancel_discarding_output(&job.control);
         return;
     }
+
     let mut last_progress = -1.0_f32;
     let result = encode(
         &job.request,
@@ -106,6 +111,7 @@ fn run_job(job: StartJob, updates: &Sender<JobUpdate>, output_directory: &Path) 
             if !is_report_due {
                 return;
             }
+
             last_progress = progress.fraction;
             let is_sent = send_update(
                 updates,
@@ -130,24 +136,33 @@ fn run_job(job: StartJob, updates: &Sender<JobUpdate>, output_directory: &Path) 
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
             let is_cancelled = job.control.cancel.load(Ordering::Relaxed);
-            if is_cancelled {
-                drop(completed_output);
-                let _ = std::fs::remove_file(&report.output_path);
-                UpdateKind::Cancelled
-            } else {
+            if !is_cancelled {
                 *completed_output = Some(report.output_path.clone());
                 UpdateKind::Finished(report.output_path)
+            } else {
+                drop(completed_output);
+                if let Err(error) = std::fs::remove_file(&report.output_path) {
+                    eprintln!(
+                        "Cannot remove the cancelled output {:?}: {error}",
+                        report.output_path
+                    );
+                }
+
+                UpdateKind::Cancelled
             }
         }
     };
-    let _ = send_update(
-        updates,
-        JobUpdate {
-            id: job.id,
-            source: job.request.source,
-            kind,
-        },
-    );
+    let update = JobUpdate {
+        id: job.id,
+        source: job.request.source,
+        kind,
+    };
+    if !send_update(updates, update) {
+        eprintln!(
+            "Cannot report the end of encode job {}: the update channel is closed",
+            job.id
+        );
+    }
 }
 
 pub(super) fn cancel_keeping_output(control: &JobControl) {
@@ -163,8 +178,10 @@ pub(super) fn cancel_discarding_output(control: &JobControl) {
             .unwrap_or_else(|error| error.into_inner());
         guard.take()
     };
-    if let Some(path) = completed_output {
-        let _ = std::fs::remove_file(path);
+    if let Some(path) = completed_output
+        && let Err(error) = std::fs::remove_file(&path)
+    {
+        eprintln!("Cannot remove the discarded output {path:?}: {error}");
     }
 }
 

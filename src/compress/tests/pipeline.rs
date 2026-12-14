@@ -6,7 +6,7 @@ use gstreamer as gst;
 
 use crate::compress::EncodeError;
 use crate::compress::files::JobFiles;
-use crate::compress::pipeline::elements::create_video_encoder;
+use crate::compress::pipeline::elements::{EncoderSettings, create_video_encoder};
 use crate::compress::pipeline::roles::{PadKind, PadRole, fallback_role, matching_stream_role};
 use crate::compress::pipeline::{
     PassOutput, PassSpec, SelectedAudio, StreamSelection, build_pipeline, run_pass,
@@ -145,8 +145,15 @@ fn rav1e_selection_builds_the_rav1enc_factory() {
     let files = JobFiles::new(&directory.file("output"), Path::new("/videos/clip.mkv"))
         .expect("create job files");
     let options = resolved(VideoEncoder::Av1(Av1Encoder::Rav1e));
-    let encoder = create_video_encoder(&options, 2, 100_000, &files.encoder_cache)
-        .expect("create the rav1enc element");
+    let encoder = create_video_encoder(
+        options.encoder,
+        EncoderSettings {
+            pass: 2,
+            video_bitrate_bps: 100_000,
+            encoder_cache: &files.encoder_cache,
+        },
+    )
+    .expect("create the rav1enc element");
 
     assert_eq!(
         encoder.factory().expect("element factory").name(),

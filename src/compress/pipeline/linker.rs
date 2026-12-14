@@ -6,9 +6,9 @@ use gst::prelude::*;
 use gstreamer as gst;
 
 use super::elements::{
-    CAPS_FILTER, QUEUE, VIDEO_CONVERT, VIDEO_RATE, VIDEO_SCALE, analysis_output_sink,
-    create_video_encoder, link_audio_pad, link_decode_pad, link_discard_pad, link_elements,
-    link_pads, make_element, source_pad,
+    AudioLink, CAPS_FILTER, EncoderSettings, QUEUE, VIDEO_CONVERT, VIDEO_RATE, VIDEO_SCALE,
+    analysis_output_sink, create_video_encoder, link_audio_pad, link_decode_pad, link_discard_pad,
+    link_elements, link_pads, make_element, source_pad,
 };
 use super::roles::{PadRole, fallback_role, matching_stream_role, media_kind};
 use super::{PassOutput, SelectedAudio, SignalState, pass_number, record_setup_error};
@@ -49,21 +49,31 @@ impl PadLinker {
 
     fn route(&self, pad: &gst::Pad, pipeline: &gst::Pipeline) -> Result<(), EncodeError> {
         match self.classify(pad) {
+            PadRole::Discard => link_discard_pad(pad, pipeline),
             PadRole::Video => {
                 let is_linked = self.signals.video_linked.swap(true, Ordering::Relaxed);
                 if is_linked {
                     return link_discard_pad(pad, pipeline);
                 }
+
                 let queue = self.build_video_branch(pipeline)?;
+
                 link_decode_pad(pad, &queue)
             }
             PadRole::Audio(position) => {
                 let track = &self.audio[position];
-                link_audio_pad(pad, position, track, &self.link, pipeline)?;
+                link_audio_pad(
+                    pad,
+                    AudioLink {
+                        position,
+                        track,
+                        link: &self.link,
+                        pipeline,
+                    },
+                )?;
                 self.signals.audio_linked.fetch_add(1, Ordering::Relaxed);
                 Ok(())
             }
-            PadRole::Discard => link_discard_pad(pad, pipeline),
         }
     }
 
@@ -85,10 +95,12 @@ impl PadLinker {
             .build()
             .map_err(|source| EncodeError::VideoCaps { source })?;
         let encoder = create_video_encoder(
-            &self.options,
-            pass_number(self.output()),
-            self.video_bitrate_bps,
-            &self.paths.encoder_cache,
+            self.options.encoder,
+            EncoderSettings {
+                pass: pass_number(self.output()),
+                video_bitrate_bps: self.video_bitrate_bps,
+                encoder_cache: &self.paths.encoder_cache,
+            },
         )?;
         let elements = [&queue, &videorate, &videoconvert, &videoscale, &capsfilter];
         pipeline

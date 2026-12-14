@@ -37,9 +37,10 @@ class ToolbarTests(SelectionHelpers, SettingsHelpers, AppWindowTests):
         effective_capabilities = int(status["CapEff"], 16)
         cap_sys_admin = 1 << 21
         cap_sys_resource = 1 << 24
-        if effective_uid == 0 or effective_capabilities & (
+        is_privileged = effective_uid == 0 or effective_capabilities & (
             cap_sys_admin | cap_sys_resource
-        ):
+        )
+        if is_privileged:
             self.skipTest(
                 "RLIMIT_NPROC cannot safely prevent a privileged process from opening a "
                 "real chooser"

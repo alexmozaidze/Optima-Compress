@@ -9,7 +9,7 @@ mod dimensions;
 mod options;
 
 pub(super) use bitrate::{BitrateBudget, BitratePlan, bitrate_plan, corrected_av1_bitrate};
-pub(super) use dimensions::output_dimensions;
+pub(super) use dimensions::{SourceSize, output_dimensions};
 pub(super) use options::{PreparedOptions, prepare_options};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +63,13 @@ pub(super) fn resolve_options(
         .duration()
         .map(|duration| duration.nseconds() as f64 / 1_000_000_000.0)
         .ok_or(EncodeError::DurationMissing)?;
-    let (width, height) = output_dimensions(video.width(), video.height(), prepared.resolution)?;
+    let (width, height) = output_dimensions(
+        SourceSize {
+            width: video.width(),
+            height: video.height(),
+        },
+        prepared.resolution,
+    )?;
     let bitrate = bitrate_plan(BitrateBudget {
         target_mebibytes: prepared.target_mebibytes,
         duration_seconds,

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use slint::Model;
 
-use super::{clip, run_for, run_until, set_clips, test_ui};
+use super::{TestClip, clip, run_for, run_until, set_clips, test_ui};
 use crate::ClipState;
 use crate::compression::{Compressor, connect_compression};
 use crate::test_support::{TestDirectory, write_compression_video_with_two_audio_tracks};
@@ -13,7 +13,14 @@ pub(super) fn host_encode_finishes_and_refreshes_selection_action_counts() {
     let source = directory.file("selected.mkv");
     write_compression_video_with_two_audio_tracks(&source);
     let ui = test_ui();
-    set_clips(&ui, vec![clip(source, true, "1")]);
+    set_clips(
+        &ui,
+        vec![clip(TestClip {
+            source,
+            selected: true,
+            target_size: "1",
+        })],
+    );
     let output_directory = directory.file("output");
     let mut compressor = Compressor::new(&ui, output_directory.clone()).expect("create compressor");
     connect_compression(&ui, &compressor);
@@ -57,7 +64,14 @@ pub(super) fn host_encode_errors_return_the_clip_to_waiting_with_feedback() {
     let source = directory.file("selected.mkv");
     write_compression_video_with_two_audio_tracks(&source);
     let ui = test_ui();
-    set_clips(&ui, vec![clip(source, true, "0.000001")]);
+    set_clips(
+        &ui,
+        vec![clip(TestClip {
+            source,
+            selected: true,
+            target_size: "0.000001",
+        })],
+    );
     let mut compressor = Compressor::new(&ui, directory.file("output")).expect("create compressor");
     connect_compression(&ui, &compressor);
 

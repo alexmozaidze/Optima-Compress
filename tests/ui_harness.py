@@ -17,8 +17,17 @@ from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# 3.15rem at the 14px base font size.
+# NOTE: 3.15rem at the 14px base font size.
 AUDIO_ROW_HEIGHT = 44.1
+
+
+def decode_tool_result(body):
+    """Split a tool-call response body into its error state and its JSON payload."""
+    result = json.loads(body)["result"]
+    if result.get("isError"):
+        return result, None
+
+    return None, json.loads(result["content"][0]["text"])
 
 
 def start_virtual_display():
@@ -173,9 +182,10 @@ class AppWindowTests(unittest.TestCase):
         )
         timeout = 30 if name == "drag_element" else 10
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            result = json.load(response)["result"]
-        self.assertFalse(result.get("isError"), result)
-        return json.loads(result["content"][0]["text"])
+            body = response.read()
+        error, payload = decode_tool_result(body)
+        self.assertFalse(error, error)
+        return payload
 
     def find(self, identifier):
         deadline = time.monotonic() + 2

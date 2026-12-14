@@ -2,7 +2,7 @@ use gstreamer as gst;
 use gstreamer_pbutils::DiscovererResult;
 
 #[derive(Debug, thiserror::Error)]
-pub enum VideoError {
+pub(crate) enum VideoError {
     #[error("No video stream.")]
     NotVideo,
     #[error("Still images are not videos.")]
@@ -26,7 +26,7 @@ pub enum VideoError {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum InspectError {
+pub(crate) enum InspectError {
     #[error("Cannot initialize GStreamer: {0}")]
     Init(#[source] gst::glib::Error),
     #[error("Cannot create the media discoverer: {0}")]

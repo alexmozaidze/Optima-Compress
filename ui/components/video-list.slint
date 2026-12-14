@@ -7,6 +7,7 @@ import {
     EncodingField,
     EncodingOptions,
     EncodingPresets,
+    SelectionCounts,
     SelectionOperation,
 } from "../clip-model.slint";
 import { SelectableClip } from "selectable-clip.slint";
@@ -46,8 +47,8 @@ export component VideoList inherits Rectangle {
 
     public function delete-selected() { machine.delete-selected(); }
 
-    public function set-state-counts(waiting: int, compressing: int, finished: int) {
-        machine.set-state-counts(waiting, compressing, finished);
+    public function set-state-counts(counts: SelectionCounts) {
+        machine.set-state-counts(counts);
     }
 
     public function edit-options(field: EncodingField, options: EncodingOptions) {

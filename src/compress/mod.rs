@@ -40,6 +40,7 @@ pub(crate) fn encode(
     if cancel.load(Ordering::Relaxed) {
         return Err(EncodeError::Cancelled);
     }
+
     let job = prepare_job(request, output_directory, cancel)?;
     let mut report_progress = |pass: u8, within_pass: f32| {
         let fraction = overall_fraction(pass, within_pass);

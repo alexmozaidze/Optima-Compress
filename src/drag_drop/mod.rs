@@ -6,6 +6,16 @@ use slint::{ComponentHandle, DataTransfer};
 use crate::AppWindow;
 use crate::import::Importer;
 
+#[cfg(not(target_os = "linux"))]
+mod native;
+#[cfg(target_os = "linux")]
+mod wayland;
+
+#[cfg(not(target_os = "linux"))]
+use native as platform;
+#[cfg(target_os = "linux")]
+use wayland as platform;
+
 pub(crate) fn imported_paths(transfer: &DataTransfer) -> Vec<PathBuf> {
     transfer
         .file_paths()
@@ -20,58 +30,6 @@ pub(crate) enum DropAction {
     Hover,
     Cancel,
     Drop(Vec<PathBuf>),
-}
-
-#[cfg(target_os = "linux")]
-thread_local! {
-    static WAYLAND_DROP: std::cell::RefCell<
-        Option<(limn_dnd::FileDnd, slint::Weak<AppWindow>, Importer)>,
-    > = const { std::cell::RefCell::new(None) };
-    // NOTE: a second attach would register a second worker, so only the first event attempts one.
-    static WAYLAND_DROP_TRIED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-#[cfg(target_os = "linux")]
-fn attach_wayland_drop(window: &slint::Window, ui: &AppWindow, importer: &Importer) {
-    let already_tried = WAYLAND_DROP_TRIED.with(|tried| tried.replace(true));
-    if already_tried {
-        return;
-    }
-
-    let attached = window.with_winit_window(|winit_window| {
-        limn_dnd::FileDnd::attach(winit_window, || {
-            let _ = slint::invoke_from_event_loop(poll_wayland_drop);
-        })
-    });
-    let Some(Some(file_dnd)) = attached else {
-        return;
-    };
-    WAYLAND_DROP.with_borrow_mut(|state| *state = Some((file_dnd, ui.as_weak(), importer.clone())));
-}
-
-#[cfg(not(target_os = "linux"))]
-fn attach_wayland_drop(_window: &slint::Window, _ui: &AppWindow, _importer: &Importer) {}
-
-#[cfg(target_os = "linux")]
-fn poll_wayland_drop() {
-    let Some((events, ui, importer)) = WAYLAND_DROP.with_borrow(|state| {
-        let (file_dnd, ui, importer) = state.as_ref()?;
-        Some((file_dnd.poll(), ui.upgrade()?, importer.clone()))
-    }) else {
-        return;
-    };
-    for event in events {
-        apply_drop_action(&ui, wayland_drop_action(event), &importer);
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn wayland_drop_action(event: limn_dnd::DndEvent) -> DropAction {
-    match event {
-        limn_dnd::DndEvent::Hovered { .. } => DropAction::Hover,
-        limn_dnd::DndEvent::Left | limn_dnd::DndEvent::DragEnded => DropAction::Cancel,
-        limn_dnd::DndEvent::Dropped { paths, .. } => DropAction::Drop(paths),
-    }
 }
 
 fn winit_drop_action(event: &winit::event::WindowEvent) -> Option<DropAction> {
@@ -115,21 +73,16 @@ pub(crate) fn connect(ui: &AppWindow, importer: &Importer) {
     let event_importer = importer.clone();
     ui.window().on_winit_window_event(move |window, event| {
         if let Some(ui) = event_handle.upgrade() {
-            attach_wayland_drop(window, &ui, &event_importer);
+            platform::attach(window, &ui, &event_importer);
             handle_drop_event(&ui, event, &event_importer);
         }
         slint::winit_030::EventResult::Propagate
     });
 }
 
-#[cfg(target_os = "linux")]
 pub(crate) fn detach_wayland_drop() {
-    // NOTE: the worker must join while the window's surface is alive, before the window drops.
-    WAYLAND_DROP.with_borrow_mut(|state| state.take());
+    platform::detach();
 }
-
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn detach_wayland_drop() {}
 
 pub(crate) struct DropGuard;
 
@@ -201,31 +154,5 @@ mod tests {
             other => panic!("expected dropped paths, got {other:?}"),
         }
         assert!(winit_drop_action(&winit::event::WindowEvent::Focused(true)).is_none());
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn wayland_events_map_to_the_shared_drop_actions() {
-        let file = PathBuf::from("/videos/clip.mp4");
-        assert!(matches!(
-            wayland_drop_action(limn_dnd::DndEvent::Hovered { x: 1.0, y: 2.0 }),
-            DropAction::Hover
-        ));
-        assert!(matches!(
-            wayland_drop_action(limn_dnd::DndEvent::Left),
-            DropAction::Cancel
-        ));
-        assert!(matches!(
-            wayland_drop_action(limn_dnd::DndEvent::DragEnded),
-            DropAction::Cancel
-        ));
-        match wayland_drop_action(limn_dnd::DndEvent::Dropped {
-            x: 1.0,
-            y: 2.0,
-            paths: vec![file.clone()],
-        }) {
-            DropAction::Drop(paths) => assert_eq!(paths, vec![file]),
-            other => panic!("expected dropped paths, got {other:?}"),
-        }
     }
 }

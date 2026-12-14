@@ -14,6 +14,8 @@ use portal as platform;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use portal::{PickerError, connect_with_opener, poll_picker};
 
+pub(crate) const VIDEO_EXTENSIONS: [&str; 6] = ["mp4", "mkv", "mov", "avi", "webm", "m4v"];
+
 pub(crate) fn connect(ui: &AppWindow, importer: &Importer) {
     platform::connect(ui, importer);
 }

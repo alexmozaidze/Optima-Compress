@@ -170,10 +170,11 @@ export component ClipRow inherits Rectangle {
             audio-badges-width: root.audio-badges-width;
             audio-revision: root.contribution-revision;
             phone: root.phone;
-            audio-reported(revision, count, width) => {
-                if revision != root.contribution-revision { return; }
-                root.enabled-audio-count += count;
-                root.audio-badges-width += width;
+            audio-reported(report) => {
+                if report.revision != root.contribution-revision { return; }
+
+                root.enabled-audio-count += report.count;
+                root.audio-badges-width += report.width;
             }
         }
     }

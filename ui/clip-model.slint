@@ -130,3 +130,22 @@ export struct SelectionRequest {
     audio-track-index: int,
     audio-track-enabled: bool,
 }
+
+export struct SelectionCounts {
+    waiting: int,
+    compressing: int,
+    finished: int,
+}
+
+export struct AudioBadgeReport {
+    revision: int,
+    count: int,
+    width: length,
+}
+
+export struct TrackContribution {
+    revision: int,
+    available: bool,
+    enabled: bool,
+    same-name: bool,
+}

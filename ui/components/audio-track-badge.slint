@@ -1,11 +1,11 @@
 import { Theme } from "../theme.slint";
-import { AudioTrack } from "../clip-model.slint";
+import { AudioBadgeReport, AudioTrack } from "../clip-model.slint";
 
 export component AudioTrackBadge inherits Rectangle {
     in property <AudioTrack> track;
     in property <int> track-number;
     in property <int> revision;
-    callback reported(int, int, length);
+    callback reported(AudioBadgeReport);
 
     property <length> diameter: Math.max(
         22px,
@@ -21,8 +21,11 @@ export component AudioTrackBadge inherits Rectangle {
         let count = root.track.enabled ? 1 : 0;
         let width = root.track.enabled ? root.diameter + 4px : 0px;
         let same-revision = root.has-reported && root.reported-revision == root.revision;
-        root.reported(root.revision, count - (same-revision ? root.reported-count : 0),
-            width - (same-revision ? root.reported-width : 0px));
+        root.reported({
+            revision: root.revision,
+            count: count - (same-revision ? root.reported-count : 0),
+            width: width - (same-revision ? root.reported-width : 0px),
+        });
         root.has-reported = true;
         root.reported-revision = root.revision;
         root.reported-count = count;

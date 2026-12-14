@@ -20,16 +20,27 @@ fn test_ui() -> AppWindow {
     ui
 }
 
-fn clip(source: PathBuf, selected: bool, target_size: &str) -> ClipData {
-    let file_name = source.file_name().unwrap().to_string_lossy().into_owned();
+pub(super) struct TestClip {
+    pub(super) source: PathBuf,
+    pub(super) selected: bool,
+    pub(super) target_size: &'static str,
+}
+
+fn clip(spec: TestClip) -> ClipData {
+    let file_name = spec
+        .source
+        .file_name()
+        .expect("a test source needs a file name")
+        .to_string_lossy()
+        .into_owned();
     ClipData {
         file_name: file_name.into(),
-        source_path: source.to_string_lossy().into_owned().into(),
+        source_path: spec.source.to_string_lossy().into_owned().into(),
         output_path: "".into(),
         metadata: "".into(),
         state: ClipState::Waiting,
         progress: 0.0,
-        selected,
+        selected: spec.selected,
         audio_tracks: ModelRc::new(VecModel::from(vec![
             AudioTrack {
                 name: "Audio 1".into(),
@@ -42,7 +53,7 @@ fn clip(source: PathBuf, selected: bool, target_size: &str) -> ClipData {
                 enabled: true,
             },
         ])),
-        options: encoding_options(target_size),
+        options: encoding_options(spec.target_size),
     }
 }
 

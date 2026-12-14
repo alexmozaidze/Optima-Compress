@@ -27,15 +27,18 @@ pub(in crate::compress) fn bitrate_plan(budget: BitrateBudget) -> Result<Bitrate
             field: "target size",
         });
     }
+
     let is_duration_usable = budget.duration_seconds.is_finite() && budget.duration_seconds > 0.0;
     if !is_duration_usable {
         return Err(EncodeError::DurationNotPositive);
     }
+
     let target_bytes = (budget.target_mebibytes * MEBIBYTE).round();
     let is_target_representable = target_bytes.is_finite() && target_bytes < u64::MAX as f64;
     if !is_target_representable {
         return Err(EncodeError::TargetSizeTooLarge);
     }
+
     let total_bitrate = ((target_bytes as u64).saturating_sub(CONTAINER_RESERVE_BYTES) as f64 * 8.0
         / budget.duration_seconds)
         .floor() as u64;
@@ -48,6 +51,7 @@ pub(in crate::compress) fn bitrate_plan(budget: BitrateBudget) -> Result<Bitrate
     if video_bitrate < MIN_VIDEO_BITRATE_BPS {
         return Err(EncodeError::TargetTooSmall);
     }
+
     let total_bitrate = bitrate_to_u32(total_bitrate)?;
     let video_bitrate = bitrate_to_u32(video_bitrate)?;
     let audio_bitrate = bitrate_to_u32(audio_bitrate)?;
@@ -69,6 +73,7 @@ fn split_audio_bitrate(total: u32, track_count: usize) -> Vec<u32> {
     if track_count == 0 {
         return Vec::new();
     }
+
     let per_track = total / track_count as u32;
     let remainder = total % track_count as u32;
 

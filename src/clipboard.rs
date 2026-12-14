@@ -12,26 +12,35 @@ pub(crate) enum ClipboardError {
     Copy(#[source] arboard::Error),
 }
 
-pub(crate) fn copy_output_path(
-    clipboard: &mut Option<arboard::Clipboard>,
-    path: &str,
-) -> Result<(), ClipboardError> {
-    if path.is_empty() {
-        return Err(ClipboardError::EmptyPath);
+/// The app's single clipboard handle, opened on the first non-empty copy and kept even when that write fails.
+#[derive(Default)]
+pub(crate) struct Clipboard {
+    handle: Option<arboard::Clipboard>,
+}
+
+impl Clipboard {
+    pub(crate) fn copy(&mut self, path: &str) -> Result<(), ClipboardError> {
+        if path.is_empty() {
+            return Err(ClipboardError::EmptyPath);
+        }
+
+        let handle = match &mut self.handle {
+            Some(handle) => handle,
+            None => self
+                .handle
+                .insert(arboard::Clipboard::new().map_err(ClipboardError::Open)?),
+        };
+
+        handle.set_text(path).map_err(ClipboardError::Copy)
     }
-    let clipboard = match clipboard {
-        Some(clipboard) => clipboard,
-        None => clipboard.insert(arboard::Clipboard::new().map_err(ClipboardError::Open)?),
-    };
-    clipboard.set_text(path).map_err(ClipboardError::Copy)
 }
 
 pub(crate) fn connect(ui: &AppWindow) {
     // NOTE: one handle lives for the app: X11 keeps the selection, Wayland serves the offer.
-    let mut clipboard: Option<arboard::Clipboard> = None;
+    let mut clipboard = Clipboard::default();
     let handle = ui.as_weak();
     ui.on_copy_requested(move |path| {
-        let result = copy_output_path(&mut clipboard, &path);
+        let result = clipboard.copy(&path);
         let Some(ui) = handle.upgrade() else {
             return;
         };
@@ -44,14 +53,15 @@ pub(crate) fn connect(ui: &AppWindow) {
 
 #[cfg(test)]
 mod tests {
-    use super::copy_output_path;
+    use super::Clipboard;
 
     #[test]
     fn copying_an_empty_output_path_fails_without_opening_the_clipboard() {
-        let mut clipboard = None;
-        let error = copy_output_path(&mut clipboard, "").expect_err("empty path must fail");
+        let mut clipboard = Clipboard::default();
+        let error = clipboard.copy("").expect_err("empty path must fail");
+
         assert_eq!(error.to_string(), "This clip has no output path to copy.");
-        assert!(clipboard.is_none());
+        assert!(clipboard.handle.is_none());
     }
 
     #[cfg(target_os = "linux")]
@@ -69,8 +79,8 @@ mod tests {
             "This test requires DISPLAY and no Wayland environment"
         );
         let path = "/home/alex/Videos/Compressed/Friend_Clip.mp4";
-        let mut clipboard = None;
-        copy_output_path(&mut clipboard, path).expect("copy output path");
+        let mut clipboard = Clipboard::default();
+        clipboard.copy(path).expect("copy output path");
 
         let mut reader = arboard::Clipboard::new().expect("open clipboard reader");
         assert_eq!(reader.get_text().expect("read clipboard"), path);

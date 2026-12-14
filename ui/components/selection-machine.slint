@@ -5,11 +5,13 @@ import {
     EncodingConflicts,
     EncodingField,
     EncodingOptions,
+    SelectionCounts,
     SelectionOperation,
     SelectionRequest,
 } from "../clip-model.slint";
 
 export component SelectionMachine inherits Rectangle {
+    // NOTE: the request/report state machine is one component: dispatch, the pending aggregates and the entry points all read and write the same properties.
     in-out property <[ClipData]> clips;
     out property <int> selected-count;
     out property <int> selected-waiting-count;
@@ -254,11 +256,11 @@ export component SelectionMachine inherits Rectangle {
         root.dispatch();
     }
 
-    public function set-state-counts(waiting: int, compressing: int, finished: int) {
-        root.selected-waiting-count = waiting;
-        root.selected-compressing-count = compressing;
-        root.selected-finished-count = finished;
-        root.selected-count = waiting + compressing + finished;
+    public function set-state-counts(counts: SelectionCounts) {
+        root.selected-waiting-count = counts.waiting;
+        root.selected-compressing-count = counts.compressing;
+        root.selected-finished-count = counts.finished;
+        root.selected-count = counts.waiting + counts.compressing + counts.finished;
     }
 
     public function edit-options(field: EncodingField, options: EncodingOptions) {

@@ -3,7 +3,14 @@ use std::path::Path;
 use slint::{Model, SharedString, VecModel};
 
 use super::rows::{ActiveRow, SourceRows, active_row};
-use crate::{AppWindow, ClipData, ClipState};
+use crate::{AppWindow, ClipData, ClipState, SelectionCounts};
+
+#[derive(Clone, Copy)]
+pub(super) struct RowTarget<'a> {
+    pub(super) ui: &'a AppWindow,
+    pub(super) source: &'a Path,
+    pub(super) occurrence: usize,
+}
 
 pub(super) fn enabled_audio_indices(clip: &ClipData) -> Vec<usize> {
     clip.audio_tracks
@@ -25,7 +32,11 @@ pub(super) fn refresh_selection_counts(ui: &AppWindow) {
             ClipState::Finished => finished += 1,
         }
     }
-    ui.invoke_refresh_selection_counts(waiting, compressing, finished);
+    ui.invoke_refresh_selection_counts(SelectionCounts {
+        waiting,
+        compressing,
+        finished,
+    });
 }
 
 pub(super) fn waiting_after_stop(clip: &mut ClipData) {
@@ -34,11 +45,12 @@ pub(super) fn waiting_after_stop(clip: &mut ClipData) {
     clip.output_path = SharedString::default();
 }
 
-pub(super) fn start_job_rows(ui: &AppWindow, source: &Path, occurrence: usize) -> bool {
-    let Some(row) = job_row(ui, source, occurrence) else {
+pub(super) fn start_job_rows(target: RowTarget<'_>) -> bool {
+    let Some(row) = job_row(target) else {
         return false;
     };
-    update_clip_rows_with_index(ui, source, |index, clip| {
+
+    update_clip_rows_with_index(target.ui, target.source, |index, clip| {
         let is_job_row = index == row;
         if is_job_row && matches!(clip.state, ClipState::Waiting | ClipState::Compressing) {
             clip.state = ClipState::Compressing;
@@ -49,32 +61,28 @@ pub(super) fn start_job_rows(ui: &AppWindow, source: &Path, occurrence: usize) -
     })
 }
 
-pub(super) fn progress_job_row(
-    ui: &AppWindow,
-    source: &Path,
-    occurrence: usize,
-    fraction: f32,
-) -> bool {
-    let Some(row) = job_row(ui, source, occurrence) else {
+pub(super) fn progress_job_row(target: RowTarget<'_>, fraction: f32) -> bool {
+    let Some(row) = job_row(target) else {
         return false;
     };
-    update_clip_rows_with_index(ui, source, |index, clip| {
-        if index == row && clip.state == ClipState::Compressing && fraction > clip.progress {
-            clip.progress = fraction;
+
+    update_clip_rows_with_index(target.ui, target.source, |index, clip| {
+        let is_progressing_row =
+            index == row && clip.state == ClipState::Compressing && fraction > clip.progress;
+        if !is_progressing_row {
+            return;
         }
+
+        clip.progress = fraction;
     })
 }
 
-pub(super) fn finish_job_rows(
-    ui: &AppWindow,
-    source: &Path,
-    occurrence: usize,
-    output_path: &Path,
-) -> bool {
-    let Some(row) = job_row(ui, source, occurrence) else {
+pub(super) fn finish_job_rows(target: RowTarget<'_>, output_path: &Path) -> bool {
+    let Some(row) = job_row(target) else {
         return false;
     };
-    update_clip_rows_with_index(ui, source, |index, clip| {
+
+    update_clip_rows_with_index(target.ui, target.source, |index, clip| {
         if index == row {
             finish_clip(clip, output_path);
         } else if clip.state == ClipState::Compressing {
@@ -89,12 +97,14 @@ fn finish_clip(clip: &mut ClipData, output_path: &Path) {
     clip.output_path = output_path.to_string_lossy().into_owned().into();
 }
 
-pub(super) fn job_row(ui: &AppWindow, source: &Path, occurrence: usize) -> Option<usize> {
-    let rows = SourceRows::collect(ui);
-    match active_row(ui, &rows, source) {
+pub(super) fn job_row(target: RowTarget<'_>) -> Option<usize> {
+    let rows = SourceRows::collect(target.ui);
+    match active_row(target.ui, &rows, target.source) {
         ActiveRow::Unique(row) => Some(row),
-        ActiveRow::Ambiguous => rows.row(source, occurrence),
-        ActiveRow::Missing => rows.row(source, occurrence).or_else(|| rows.row(source, 0)),
+        ActiveRow::Ambiguous => rows.row(target.source, target.occurrence),
+        ActiveRow::Missing => rows
+            .row(target.source, target.occurrence)
+            .or_else(|| rows.row(target.source, 0)),
     }
 }
 
@@ -125,9 +135,11 @@ pub(super) fn update_clip_rows_with_index(
         if !update_row(*index, &mut clip, &mut update) {
             continue;
         }
+
         model.set_row_data(*index, clip);
         changed = true;
     }
+
     changed
 }
 

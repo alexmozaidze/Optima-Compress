@@ -4,6 +4,7 @@ import {
     EncodingField,
     EncodingOptions,
     EncodingPresets,
+    SelectionCounts,
 } from "clip-model.slint";
 import { DropTarget } from "components/drop-target.slint";
 import { HeaderToolbar } from "components/header-toolbar.slint";
@@ -71,8 +72,8 @@ export component AppWindow inherits Window {
         return conflicting ? "" : value;
     }
 
-    public function refresh-selection-counts(waiting: int, compressing: int, finished: int) {
-        video-list.set-state-counts(waiting, compressing, finished);
+    public function refresh-selection-counts(counts: SelectionCounts) {
+        video-list.set-state-counts(counts);
     }
 
     window-focus := FocusScope {

@@ -42,6 +42,7 @@ pub(crate) fn run_until(
     let handle = ui.as_weak();
     let check = condition.clone();
     let deadline = Instant::now() + TEST_EVENT_LOOP_DEADLINE;
+
     timer.start(slint::TimerMode::Repeated, TEST_POLL_INTERVAL, move || {
         let Some(ui) = handle.upgrade() else {
             slint::quit_event_loop().expect("quit test event loop");
@@ -53,6 +54,7 @@ pub(crate) fn run_until(
     });
     slint::run_event_loop().expect("run test event loop");
     timer.stop();
+
     assert!(
         condition.borrow_mut()(ui),
         "{description} did not finish before the deadline; clips={:?}, message={}, counts={:?}",
@@ -124,11 +126,22 @@ impl TestDirectory {
 
 impl Drop for TestDirectory {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
+        if let Err(error) = std::fs::remove_dir_all(&self.path) {
+            eprintln!("Cannot remove the test directory {:?}: {error}", self.path);
+        }
     }
 }
 
-pub fn write_video(path: &Path) {
+// NOTE: test cleanup must not fail on a file another assertion already removed.
+pub(crate) fn discard(path: &Path) {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("cannot remove {}: {error}", path.display()),
+    }
+}
+
+pub(crate) fn write_video(path: &Path) {
     write_media(
         "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 \
          ! vp8enc ! matroskamux ! filesink name=output",
@@ -136,7 +149,7 @@ pub fn write_video(path: &Path) {
     );
 }
 
-pub fn write_video_with_audio(path: &Path) {
+pub(crate) fn write_video_with_audio(path: &Path) {
     write_media(
         "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 \
          ! vp8enc ! matroskamux name=mux ! filesink name=output \
@@ -145,7 +158,7 @@ pub fn write_video_with_audio(path: &Path) {
     );
 }
 
-pub fn write_video_with_two_audio_tracks(path: &Path) {
+pub(crate) fn write_video_with_two_audio_tracks(path: &Path) {
     write_media(
         "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 \
          ! vp8enc ! matroskamux name=mux ! filesink name=output \
@@ -155,7 +168,7 @@ pub fn write_video_with_two_audio_tracks(path: &Path) {
     );
 }
 
-pub fn write_compression_video(path: &Path) {
+pub(crate) fn write_compression_video(path: &Path) {
     // NOTE: 32x32 survives the 16x16 cap and 1800 frames leave the cancel test a progress window.
     write_media(
         "videotestsrc num-buffers=1800 ! video/x-raw,width=32,height=32,framerate=30/1 \
@@ -164,7 +177,7 @@ pub fn write_compression_video(path: &Path) {
     );
 }
 
-pub fn write_compression_video_with_two_audio_tracks(path: &Path) {
+pub(crate) fn write_compression_video_with_two_audio_tracks(path: &Path) {
     write_media(
         "videotestsrc num-buffers=3 ! video/x-raw,width=16,height=16,framerate=1/1 \
          ! vp8enc ! matroskamux name=mux ! filesink name=output \
@@ -174,14 +187,14 @@ pub fn write_compression_video_with_two_audio_tracks(path: &Path) {
     );
 }
 
-pub fn write_audio(path: &Path) {
+pub(crate) fn write_audio(path: &Path) {
     write_media(
         "audiotestsrc num-buffers=3 ! wavenc ! filesink name=output",
         path,
     );
 }
 
-pub fn write_image(path: &Path) {
+pub(crate) fn write_image(path: &Path) {
     write_media(
         "videotestsrc num-buffers=1 ! video/x-raw,width=16,height=16 ! pngenc \
          ! filesink name=output",

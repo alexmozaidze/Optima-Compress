@@ -6,35 +6,35 @@ use gstreamer_pbutils::{Discoverer, DiscovererAudioInfo, DiscovererResult};
 
 mod error;
 
-pub use error::{InspectError, VideoError};
+pub(crate) use error::{InspectError, VideoError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AudioTrack {
-    pub name: String,
-    pub codec: String,
-    pub channel_mask: u64,
-    pub channels: u32,
-    pub sample_rate_hz: Option<u32>,
-    pub stream_id: Option<String>,
+pub(crate) struct AudioTrack {
+    pub(crate) name: String,
+    pub(crate) codec: String,
+    pub(crate) channel_mask: u64,
+    pub(crate) channels: u32,
+    pub(crate) sample_rate_hz: Option<u32>,
+    pub(crate) stream_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Utf8Path(String);
+pub(crate) struct Utf8Path(String);
 
 impl Utf8Path {
-    pub fn from_path(path: &Path) -> Option<Self> {
+    pub(crate) fn from_path(path: &Path) -> Option<Self> {
         path.to_str().map(|path| Self(path.to_owned()))
     }
 
-    pub fn as_path(&self) -> &Path {
+    pub(crate) fn as_path(&self) -> &Path {
         Path::new(&self.0)
     }
 
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
 
-    pub fn file_name(&self) -> &str {
+    pub(crate) fn file_name(&self) -> &str {
         self.as_path()
             .file_name()
             .and_then(|name| name.to_str())
@@ -43,7 +43,7 @@ impl Utf8Path {
 }
 
 #[derive(Debug)]
-pub struct VideoFile {
+pub(crate) struct VideoFile {
     path: Utf8Path,
     size_bytes: u64,
     width: u32,
@@ -55,55 +55,56 @@ pub struct VideoFile {
 
 impl VideoFile {
     #[cfg(test)]
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         self.path.as_path()
     }
 
-    pub fn utf8_path(&self) -> &Utf8Path {
+    pub(crate) fn utf8_path(&self) -> &Utf8Path {
         &self.path
     }
 
-    pub fn size_bytes(&self) -> u64 {
+    pub(crate) fn size_bytes(&self) -> u64 {
         self.size_bytes
     }
 
-    pub fn width(&self) -> u32 {
+    pub(crate) fn width(&self) -> u32 {
         self.width
     }
 
-    pub fn height(&self) -> u32 {
+    pub(crate) fn height(&self) -> u32 {
         self.height
     }
 
-    pub fn duration(&self) -> Option<gst::ClockTime> {
+    pub(crate) fn duration(&self) -> Option<gst::ClockTime> {
         self.duration
     }
 
-    pub fn audio_tracks(&self) -> &[AudioTrack] {
+    pub(crate) fn audio_tracks(&self) -> &[AudioTrack] {
         &self.audio_tracks
     }
 
-    pub fn video_stream_id(&self) -> Option<&str> {
+    pub(crate) fn video_stream_id(&self) -> Option<&str> {
         self.video_stream_id.as_deref()
     }
 }
 
 #[derive(Debug)]
-pub struct RejectedFile {
-    pub path: PathBuf,
-    pub error: VideoError,
+pub(crate) struct RejectedFile {
+    pub(crate) path: PathBuf,
+    pub(crate) error: VideoError,
 }
 
 #[derive(Debug, Default)]
-pub struct ImportBatch {
-    pub videos: Vec<VideoFile>,
-    pub rejected: Vec<RejectedFile>,
+pub(crate) struct ImportBatch {
+    pub(crate) videos: Vec<VideoFile>,
+    pub(crate) rejected: Vec<RejectedFile>,
 }
 
-pub fn inspect_files(paths: Vec<PathBuf>) -> Result<ImportBatch, InspectError> {
+pub(crate) fn inspect_files(paths: Vec<PathBuf>) -> Result<ImportBatch, InspectError> {
     if paths.is_empty() {
         return Ok(ImportBatch::default());
     }
+
     gst::init().map_err(InspectError::Init)?;
     let discoverer =
         Discoverer::new(gst::ClockTime::from_seconds(10)).map_err(InspectError::Discoverer)?;
@@ -123,6 +124,7 @@ fn inspect_file(discoverer: &Discoverer, path: &Path) -> Result<VideoFile, Video
     if !metadata.is_file() {
         return Err(VideoError::NotARegularFile);
     }
+
     // NOTE: opening first reports an unreadable file directly instead of a later discovery error.
     std::fs::File::open(path.as_path()).map_err(VideoError::Unreadable)?;
     let absolute_path = path
@@ -144,6 +146,7 @@ fn inspect_file(discoverer: &Discoverer, path: &Path) -> Result<VideoFile, Video
     if streams.iter().all(|stream| stream.is_image()) {
         return Err(VideoError::StillImage);
     }
+
     let video_stream = streams
         .iter()
         .find(|stream| !stream.is_image())
@@ -223,6 +226,7 @@ fn discovery_error(error: gst::glib::Error) -> VideoError {
     if error.domain() == <gst::ResourceError as gst::glib::error::ErrorDomain>::domain() {
         return VideoError::Resource(error);
     }
+
     VideoError::DiscoveryError(error)
 }
 

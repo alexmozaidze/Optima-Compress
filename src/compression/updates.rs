@@ -5,7 +5,9 @@ use crate::compress::EncodeError;
 use crate::feedback::append_feedback_message;
 
 use super::jobs::CompressionState;
-use super::ui_state::{finish_job_rows, progress_job_row, reset_compressing_rows, start_job_rows};
+use super::ui_state::{
+    RowTarget, finish_job_rows, progress_job_row, reset_compressing_rows, start_job_rows,
+};
 
 pub(super) struct JobUpdate {
     pub(super) id: u64,
@@ -27,6 +29,7 @@ pub(super) fn poll_updates(ui: &AppWindow, state: &CompressionState) -> bool {
     for update in updates {
         changed |= apply_update(ui, state, update);
     }
+
     changed
 }
 
@@ -37,28 +40,32 @@ fn apply_update(ui: &AppWindow, state: &CompressionState, update: JobUpdate) -> 
     if active_id != update.id {
         return false;
     }
+
+    let target = RowTarget {
+        ui,
+        source: &update.source,
+        occurrence: source_occurrence,
+    };
     match update.kind {
-        UpdateKind::Started => start_job_rows(ui, &update.source, source_occurrence),
-        UpdateKind::Progress(fraction) => {
-            progress_job_row(ui, &update.source, source_occurrence, fraction)
-        }
+        UpdateKind::Started => start_job_rows(target),
+        UpdateKind::Progress(fraction) => progress_job_row(target, fraction),
         UpdateKind::Cancelled => {
-            state.remove_job(&update.source);
-            reset_compressing_rows(ui, &update.source)
+            state.remove_job(target.source);
+            reset_compressing_rows(target.ui, target.source)
         }
         UpdateKind::Finished(output_path) => {
-            state.remove_job(&update.source);
-            finish_job_rows(ui, &update.source, source_occurrence, &output_path)
+            state.remove_job(target.source);
+            finish_job_rows(target, &output_path)
         }
         UpdateKind::Failed(error) => {
-            state.remove_job(&update.source);
-            let file_name = update
+            state.remove_job(target.source);
+            let file_name = target
                 .source
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| update.source.display().to_string());
-            append_feedback_message(ui, format!("{file_name}: {error}"));
-            reset_compressing_rows(ui, &update.source)
+                .unwrap_or_else(|| target.source.display().to_string());
+            append_feedback_message(target.ui, format!("{file_name}: {error}"));
+            reset_compressing_rows(target.ui, target.source)
         }
     }
 }

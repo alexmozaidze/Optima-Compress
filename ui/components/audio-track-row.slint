@@ -1,14 +1,14 @@
 import { Theme } from "../theme.slint";
 import { CheckSquare } from "check-box.slint";
 import { ClickFocusArea } from "primitives.slint";
-import { ClipData } from "../clip-model.slint";
+import { ClipData, TrackContribution } from "../clip-model.slint";
 
 component AudioTrackContribution inherits Rectangle {
     in property <ClipData> video;
     in property <int> track-index;
     in property <int> revision;
     in property <string> track-name;
-    callback reported(int, bool, bool, bool);
+    callback reported(TrackContribution);
 
     width: 0px;
     height: 0px;
@@ -18,7 +18,12 @@ component AudioTrackContribution inherits Rectangle {
         let enabled = available && root.video.audio-tracks[root.track-index].enabled;
         let same-name = !available
             || root.video.audio-tracks[root.track-index].name == root.track-name;
-        root.reported(root.revision, available, enabled, same-name);
+        root.reported({
+            revision: root.revision,
+            available: available,
+            enabled: enabled,
+            same-name: same-name,
+        });
     }
 }
 
@@ -63,11 +68,12 @@ export component AudioTrackRow inherits Rectangle {
         }
     }
 
-    function report(revision: int, available: bool, enabled: bool, same-name: bool) {
-        if revision != root.contribution-revision { return; }
-        if available { root.pending-available += 1; }
-        if enabled { root.pending-enabled += 1; }
-        if !same-name { root.pending-name-mismatch += 1; }
+    function report(report: TrackContribution) {
+        if report.revision != root.contribution-revision { return; }
+
+        if report.available { root.pending-available += 1; }
+        if report.enabled { root.pending-enabled += 1; }
+        if !report.same-name { root.pending-name-mismatch += 1; }
         root.reported-count += 1;
         if root.reported-count == root.clips.length {
             root.available-count = root.pending-available;
@@ -82,9 +88,7 @@ export component AudioTrackRow inherits Rectangle {
         track-index: root.track-index;
         revision: root.contribution-revision;
         track-name: root.track-name;
-        reported(revision, available, enabled, same-name) => {
-            root.report(revision, available, enabled, same-name);
-        }
+        reported(report) => { root.report(report); }
     }
 
     accessible-role: checkbox;

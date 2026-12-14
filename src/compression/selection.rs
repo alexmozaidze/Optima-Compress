@@ -6,8 +6,8 @@ use slint::{Model, ModelRc};
 use super::jobs::CompressionState;
 use super::rows::SourceRows;
 use super::ui_state::{
-    job_row, refresh_selection_counts, reset_compressing_rows, update_clip_rows_with_index,
-    waiting_after_stop,
+    RowTarget, job_row, refresh_selection_counts, reset_compressing_rows,
+    update_clip_rows_with_index, waiting_after_stop,
 };
 use super::worker::cancel_discarding_output;
 use crate::{AppWindow, ClipData, ClipState};
@@ -33,9 +33,11 @@ pub(super) fn stop_selected(ui: &AppWindow, state: &CompressionState, action: Se
             changed |= reset_compressing_rows(ui, &source);
             continue;
         }
+
         if action != SelectionAction::Delete {
             continue;
         }
+
         let removed_below = selection
             .occurrences
             .iter()
@@ -69,6 +71,7 @@ fn selected_occurrences(ui: &AppWindow) -> HashMap<PathBuf, SelectedSource> {
         if !clip.selected {
             continue;
         }
+
         let source_selection =
             selected
                 .entry(row.source.clone())
@@ -89,7 +92,11 @@ pub(super) fn settle_compressing_rows(ui: &AppWindow, state: &CompressionState) 
             changed |= reset_compressing_rows(ui, &source);
             continue;
         };
-        let Some(row) = job_row(ui, &source, occurrence) else {
+        let Some(row) = job_row(RowTarget {
+            ui,
+            source: &source,
+            occurrence,
+        }) else {
             continue;
         };
         changed |= update_clip_rows_with_index(ui, &source, |index, clip| {

@@ -41,6 +41,7 @@ impl Importer {
             return;
         }
         let Some(ui) = self.ui.upgrade() else { return };
+
         if self.pending_batches.fetch_add(1, Ordering::Relaxed) == 0 {
             ui.set_import_message(SharedString::default());
         }
@@ -95,6 +96,7 @@ fn append_clips(ui: &AppWindow, files: &[VideoFile]) {
     if files.is_empty() {
         return;
     }
+
     let options = ui.get_default_options();
     let new_clips: Vec<ClipData> = files
         .iter()
@@ -103,8 +105,10 @@ fn append_clips(ui: &AppWindow, files: &[VideoFile]) {
     let clips = ui.get_clips();
     if let Some(model) = clips.as_any().downcast_ref::<VecModel<ClipData>>() {
         model.extend(new_clips);
+
         return;
     }
+
     // NOTE: an unset array property is ModelRc(None), so the first import has nothing to extend.
     let mut all_clips: Vec<ClipData> = clips.iter().collect();
     all_clips.extend(new_clips);

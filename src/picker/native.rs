@@ -2,8 +2,7 @@ use slint::ComponentHandle;
 
 use crate::AppWindow;
 use crate::import::Importer;
-
-const VIDEO_EXTENSIONS: [&str; 6] = ["mp4", "mkv", "mov", "avi", "webm", "m4v"];
+use crate::picker::VIDEO_EXTENSIONS;
 
 pub(crate) fn connect(ui: &AppWindow, importer: &Importer) {
     // NOTE: the native dialogs on Windows and macOS must run on the main thread.
