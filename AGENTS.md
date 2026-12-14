@@ -79,8 +79,10 @@ UI work is not done until it has been looked at. Four levels, cheapest first:
 - `src/main.rs` — product binary, wiring only.
 - `src/bin/ui-test-app.rs` — test-only binary behind `test-clips`.
 - `src/test_clips.rs` — sample rows, compiled only for the test binary.
-- `src/drag_drop.rs`, `src/picker/`, `src/clipboard.rs` — native I/O boundaries. `picker/portal.rs` is
-  the Linux XDG portal, `picker/native.rs` the Windows/macOS dialog.
+- `src/drag_drop/`, `src/picker/`, `src/clipboard.rs` — native I/O boundaries.
+  `drag_drop/wayland.rs` speaks wl_data_device on Linux, `drag_drop/native.rs` relies on winit's own
+  drop events, `picker/portal.rs` is the Linux XDG portal, and `picker/native.rs` the Windows/macOS
+  dialog.
 - `src/import/`, `src/media/`, `src/clip_view.rs`, `src/feedback.rs` — discovery, clip rows, and feedback.
 - `src/compress/` — the encode API (`mod.rs`), job preparation (`job.rs`), the error taxonomy
   (`error.rs`), option planning (`plan/`), output files (`files.rs`), and the GStreamer pipeline

@@ -3,7 +3,10 @@
 ## Formatting
 
 `.editorconfig` is authoritative: spaces, 4 per level, LF, final newline. The `.slint` file is
-hand-written and follows the same rules; it is not a generated artifact.
+hand-written and follows the same rules; it is not a generated artifact. `rustfmt.toml` fixes the
+100-column width and `clippy.toml` the function-length and nesting thresholds, so `cargo fmt` and
+`cargo clippy -- -W clippy::too_many_lines` decide those. No Rust lint measures file length: check
+it with `git ls-files -z | xargs -0 wc -l`.
 
 ## UI and backend boundary
 
